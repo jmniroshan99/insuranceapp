@@ -1,0 +1,40 @@
+InsureDrive v1.5.3 — Sinhala + English + Light/Dark UI
+======================================================
+
+Added
+-----
+1. Full application language switch: English / Sinhala.
+2. Language preference persists across restarts using SharedPreferences.
+3. Dark Midnight Blue theme retained.
+4. New professional Light Blue theme.
+5. Theme preference persists across restarts.
+6. Language and theme controls are available:
+   - on the login screen,
+   - in the authenticated app bar,
+   - in the navigation drawer,
+   - on My Profile,
+   - in Admin Settings.
+7. Sinhala-safe font fallback stack:
+   - Noto Sans Sinhala
+   - Nirmala UI
+   - Iskoola Pota
+   - Noto Sans / Roboto / Arial
+8. Smart typography uses bold 800/900 headings and readable 600-weight body text.
+9. Material date/calendar controls receive the Sinhala locale when Sinhala is selected.
+10. Navigation, forms, dashboard, policies, vehicles, notifications, profile,
+    admin users/access/security screens and common messages use localized UI text.
+
+No Supabase database migration is required for this UI/localization update.
+Existing RBAC, Edge Functions and Supabase configuration are preserved.
+
+Run
+---
+flutter clean
+flutter pub get
+flutter analyze
+flutter test
+flutter run -d chrome
+
+Android APK
+-----------
+flutter build apk --release

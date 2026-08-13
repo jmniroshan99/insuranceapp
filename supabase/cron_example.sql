@@ -1,0 +1,6 @@
+-- Preferred setup: Supabase Dashboard -> Integrations -> Cron -> Create Job
+-- Schedule once daily, e.g. 08:00 in your chosen operational timezone.
+-- Choose the deployed Edge Function: check-expiring-policies.
+--
+-- If you schedule via SQL/pg_net instead, store secrets in Supabase Vault and
+-- do not hard-code service keys in this file. See docs/SUPABASE_SETUP.md.

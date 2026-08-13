@@ -1,0 +1,50 @@
+InsureDrive v1.5 Validation Report
+==================================
+
+Artifact scope
+--------------
+- Existing v1.4.2 Flutter project upgraded in place.
+- Administrator-only vehicle registration/edit/reassignment/deactivation.
+- Rich owner profiles.
+- Admin user/role/status/access management.
+- Fine-grained permission tables/RPCs/RLS.
+- Login activity and audit logs.
+- Existing Supabase/policy/reminder/Sri Lanka features retained.
+
+Static checks completed in this build environment
+-------------------------------------------------
+[PASS] All relative Dart imports point to files that exist.
+[PASS] Basic delimiter/structure scan passed for all Dart source files.
+[PASS] pubspec.yaml parses and reports version 1.5.0+7.
+[PASS] Web manifest parses and web/index.html is included.
+[PASS] No Supabase service_role/secret key, PostgreSQL connection URL, or database password value is embedded in lib/.
+[PASS] Controller has an explicit Administrator + permission guard for vehicle creation.
+[PASS] Officer/Owner base permissions do not include Add Vehicle.
+[PASS] Owner vehicle empty state instructs the user to contact the Administrator.
+[PASS] Advanced SQL contains Administrator-only vehicle INSERT/UPDATE/DELETE RLS.
+[PASS] Advanced SQL contains permission-aware profile/policy/notification RLS and protected RPCs.
+[PASS] record-login-activity Edge Function is included.
+[PASS] Login Activity supports event/result/date filters; Audit Logs support action/entity/date filters.
+[PASS] Admin User Details exposes recorded login platform/browser/device/IP and a View Activity shortcut.
+[PASS] TypeScript compiler found no TS1xxx syntax diagnostics in the Edge Functions. Expected local diagnostics remain for Deno globals and npm: imports because this container is not a Deno/Supabase Edge runtime.
+
+Not executable in this build environment
+----------------------------------------
+Flutter/Dart SDK is not installed in this artifact-generation container, so `flutter analyze`, `flutter test`, Chrome launch and APK compilation could not be executed here.
+
+Run on the user's configured Flutter PC
+---------------------------------------
+flutter clean
+flutter pub get
+flutter analyze
+flutter test
+flutter run -d chrome
+
+Then test the three real Supabase roles and build Android:
+flutter devices
+flutter run
+flutter build apk --release
+
+Database deployment
+-------------------
+Run supabase/ADVANCED_ADMIN_SECURITY_RUN_THIS.sql after the existing v1.4 RBAC migration, then run supabase/VERIFY_ADVANCED_ADMIN_SECURITY.sql. Deploy/redeploy the four Edge Functions listed in RUN_ADVANCED_SECURITY_FIRST.txt.

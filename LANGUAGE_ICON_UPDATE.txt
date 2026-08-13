@@ -1,0 +1,10 @@
+InsureDrive v1.5.3.1 - Language Icon Swap
+
+Changed the language switcher on the login page and authenticated app bar/dashboard:
+- When the interface is English, the button shows "සිං" (switch to Sinhala).
+- When the interface is Sinhala, the button shows "E" (switch to English).
+- Removed the generic translate icon from these two locations.
+- Added a compact animated button matching the Midnight Blue / Light theme.
+- Accessibility tooltip and semantic label remain available.
+
+No Supabase/database changes are required for this UI-only update.

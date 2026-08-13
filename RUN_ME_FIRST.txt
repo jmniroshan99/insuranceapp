@@ -1,0 +1,45 @@
+INSUREDRIVE v1.5 – RUN THIS FIRST
+=================================
+
+EXISTING v1.4 SUPABASE DATABASE
+-------------------------------
+1. Supabase Dashboard > SQL Editor > New query
+2. Open supabase/ADVANCED_ADMIN_SECURITY_RUN_THIS.sql
+3. Copy ALL SQL and click Run
+4. Open a new query
+5. Run supabase/VERIFY_ADVANCED_ADMIN_SECURITY.sql
+
+EDGE FUNCTIONS
+--------------
+From this project folder:
+
+supabase login
+supabase link --project-ref ssykwhwnujxkzokpdeey
+supabase functions deploy admin-manage-users
+supabase functions deploy record-login-activity
+supabase functions deploy send-policy-reminder
+supabase functions deploy check-expiring-policies
+
+FLUTTER
+-------
+flutter clean
+flutter pub get
+flutter analyze
+flutter test
+flutter run -d chrome
+
+ANDROID
+-------
+flutter devices
+flutter run
+
+BUILD APK
+---------
+flutter build apk --release
+
+IMPORTANT
+---------
+Only Administrator can register/reassign/edit/deactivate vehicles.
+Owners cannot add vehicles.
+Officers cannot add vehicles.
+Never expose service_role, secret keys, database passwords or Firebase private keys in Flutter.

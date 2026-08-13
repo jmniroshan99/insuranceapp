@@ -1,0 +1,17 @@
+# Publishable API keys are used by the Flutter client. These functions perform
+# their own authenticated-user validation inside the handler so they can work
+# with current Supabase publishable keys.
+[functions.admin-manage-users]
+verify_jwt = false
+
+[functions.send-policy-reminder]
+verify_jwt = false
+
+# Cron calls this function with x-cron-secret rather than a user JWT.
+[functions.check-expiring-policies]
+verify_jwt = false
+
+# Login failures may happen before a session exists, so this function validates
+# JWTs itself when present and rate-limits unauthenticated failure events.
+[functions.record-login-activity]
+verify_jwt = false

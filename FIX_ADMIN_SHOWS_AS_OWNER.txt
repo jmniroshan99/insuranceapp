@@ -1,0 +1,34 @@
+INSUREDRIVE v1.5.1 - ADMIN SHOWS AS VEHICLE OWNER FIX
+=====================================================
+
+WHY IT HAPPENS
+The Flutter UI reads the role from public.profiles.role. If the row for
+admin@insuredrive.lk contains vehicle_owner, the app correctly renders the Owner UI.
+Previous builds also treated any unknown role text as vehicle_owner, which could hide
+role-data problems. v1.5.1 removes that unsafe fallback.
+
+FIX DATABASE FIRST
+1. Supabase Dashboard -> SQL Editor -> New query.
+2. Open supabase/FIX_BOOTSTRAP_ROLES_RUN_THIS.sql from this project.
+3. Copy ALL SQL, paste it in the SQL Editor, and click Run.
+4. Confirm the result shows:
+   admin@insuredrive.lk    administrator
+   officer@insuredrive.lk  insurance_officer
+   owner@insuredrive.lk    vehicle_owner
+5. Optionally run supabase/VERIFY_BOOTSTRAP_ROLES.sql.
+
+THEN REFRESH THE FLUTTER SESSION
+1. In InsureDrive, Sign out.
+2. Stop flutter run (q).
+3. Run:
+   flutter clean
+   flutter pub get
+   flutter run -d chrome
+4. Sign in again as admin@insuredrive.lk.
+
+EXPECTED RESULT
+The top of the app should show Administrator / Active and the Administrator navigation.
+
+IMPORTANT
+Do not hardcode role by email in Flutter. public.profiles.role remains authoritative,
+and PostgreSQL RLS remains the security boundary.

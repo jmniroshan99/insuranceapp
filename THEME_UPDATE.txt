@@ -1,0 +1,22 @@
+InsureDrive v1.5.2 - Midnight Electric Blue Theme
+
+This build is based on v1.5.1 Role Fix and keeps all Supabase/RBAC features.
+
+Theme changes:
+- Full-app dark navy + electric-blue visual identity
+- Global gradient/glow background
+- Blue Material 3 navigation, fields, buttons and dialogs
+- Refined dashboard/profile hero gradients
+- Blue-glow login/splash treatment
+- Unified cards, drawers, bottom sheets and snackbars
+- Semantic success/warning/error colors retained for clarity
+
+No new SQL migration is required for this theme-only update.
+Existing v1.5/v1.5.1 Supabase database and deployed Edge Functions can be reused.
+
+Run:
+flutter clean
+flutter pub get
+flutter analyze
+flutter test
+flutter run -d chrome

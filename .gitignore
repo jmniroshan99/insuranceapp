@@ -1,0 +1,17 @@
+.dart_tool/
+.packages
+.pub/
+build/
+.flutter-plugins
+.flutter-plugins-dependencies
+.metadata
+.idea/
+.vscode/
+android/.gradle/
+ios/Pods/
+ios/.symlinks/
+macos/Pods/
+.env
+*.jks
+*.keystore
+key.properties
