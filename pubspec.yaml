@@ -1,7 +1,7 @@
 name: vehicle_insurance_manager
 description: Professional Sri Lanka vehicle insurance manager with production RBAC, Supabase/PostgreSQL and expiry reminders.
 publish_to: 'none'
-version: 1.5.6+10
+version: 1.5.7+11
 
 environment:
   sdk: '>=3.4.0 <4.0.0'
