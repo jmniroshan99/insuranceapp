@@ -19,6 +19,27 @@ function json(data: unknown, status = 200) {
   });
 }
 
+async function dispatchSecurityNotification(req: Request, targetUserId: string) {
+  try {
+    const authorization = req.headers.get('Authorization') ?? '';
+    const apikey = req.headers.get('apikey') ?? '';
+    await fetch(`${url}/functions/v1/send-push-notification`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: authorization,
+        ...(apikey ? { apikey } : {}),
+      },
+      body: JSON.stringify({
+        event_type: 'account_status_changed',
+        target_user_id: targetUserId,
+      }),
+    });
+  } catch (_) {
+    // Account administration must succeed even when push transport is offline.
+  }
+}
+
 async function requireAdministrator(req: Request) {
   const authorization = req.headers.get('Authorization') ?? '';
   const token = authorization.replace(/^Bearer\s+/i, '').trim();
@@ -189,6 +210,10 @@ Deno.serve(async (req) => {
         })
         .eq('id', userId);
       if (profileUpdateError) return json({ error: profileUpdateError.message }, 400);
+
+      // Send the status/security notice before disabling tokens so a suspended
+      // account can still receive the final privacy-safe account-status alert.
+      await dispatchSecurityNotification(req, userId);
 
       if (status !== 'active') {
         await service

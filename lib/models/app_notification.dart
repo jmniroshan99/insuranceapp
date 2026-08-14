@@ -4,7 +4,10 @@ class AppNotification {
     required this.title,
     required this.message,
     required this.createdAt,
-    required this.policyId,
+    this.policyId,
+    this.vehicleId,
+    this.type = 'general',
+    this.priority = 'normal',
     this.ownerId,
     this.reminderDays,
     this.deliveryCount = 0,
@@ -15,7 +18,10 @@ class AppNotification {
   final String title;
   final String message;
   final DateTime createdAt;
-  final String policyId;
+  final String? policyId;
+  final String? vehicleId;
+  final String type;
+  final String priority;
   final String? ownerId;
   final int? reminderDays;
   final int deliveryCount;
@@ -27,6 +33,9 @@ class AppNotification {
         message: message,
         createdAt: createdAt,
         policyId: policyId,
+        vehicleId: vehicleId,
+        type: type,
+        priority: priority,
         ownerId: ownerId,
         reminderDays: reminderDays,
         deliveryCount: deliveryCount ?? this.deliveryCount,

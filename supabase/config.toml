@@ -15,3 +15,8 @@ verify_jwt = false
 # JWTs itself when present and rate-limits unauthenticated failure events.
 [functions.record-login-activity]
 verify_jwt = false
+
+# Authenticated client calls are validated inside the handler; FCM server
+# credentials remain in Supabase secrets only.
+[functions.send-push-notification]
+verify_jwt = false

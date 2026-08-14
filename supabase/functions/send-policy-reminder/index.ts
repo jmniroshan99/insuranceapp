@@ -1,3 +1,7 @@
+// InsureDrive v1.5.5 - manual policy reminder resend.
+// Validates an operational user + resend_notifications permission, respects the
+// owner's notification preference and preferred language, and uses FCM HTTP v1.
+
 import { createClient } from 'npm:@supabase/supabase-js@2';
 import { GoogleAuth } from 'npm:google-auth-library@9';
 
@@ -30,10 +34,11 @@ async function requireOperationalUser(req: Request) {
   if (error || !data.user) throw new Error('Invalid session');
   const { data: profile, error: profileError } = await service
     .from('profiles')
-    .select('role, is_active, account_status')
+    .select('role,is_active,account_status')
     .eq('id', data.user.id)
     .single();
-  if (profileError || !profile || !profile.is_active || profile.account_status !== 'active' || !['administrator', 'insurance_officer'].includes(profile.role)) {
+  if (profileError || !profile || !profile.is_active || profile.account_status !== 'active' ||
+      !['administrator', 'insurance_officer'].includes(profile.role)) {
     throw new Error('Operational access required');
   }
   const { data: override } = await service.from('user_permissions')
@@ -54,8 +59,14 @@ async function accessToken() {
   return token.token;
 }
 
-async function sendPush(token: string, title: string, body: string, policyId: string) {
-  const bearer = await accessToken();
+async function sendPush(
+  bearer: string,
+  token: string,
+  title: string,
+  body: string,
+  policyId: string,
+  priority: 'high' | 'normal',
+) {
   const response = await fetch(`https://fcm.googleapis.com/v1/projects/${firebaseProjectId}/messages:send`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${bearer}` },
@@ -63,13 +74,25 @@ async function sendPush(token: string, title: string, body: string, policyId: st
       message: {
         token,
         notification: { title, body },
-        data: { type: 'insurance_expiry', policy_id: policyId },
-        android: { priority: 'high' },
-        apns: { payload: { aps: { sound: 'default' } } },
+        data: {
+          type: 'insurance_expiry',
+          policy_id: policyId,
+          channel_id: 'insurance_reminders',
+          priority,
+        },
+        android: {
+          priority,
+          notification: { channel_id: 'insurance_reminders', sound: 'default' },
+        },
+        apns: {
+          headers: { 'apns-priority': priority === 'high' ? '10' : '5' },
+          payload: { aps: { sound: 'default', badge: 1 } },
+        },
       },
     }),
   });
-  if (!response.ok) throw new Error(`FCM ${response.status}: ${await response.text()}`);
+  const text = await response.text();
+  return { ok: response.ok, status: response.status, text };
 }
 
 function sriLankaToday() {
@@ -78,6 +101,40 @@ function sriLankaToday() {
   }).formatToParts(new Date());
   const value = Object.fromEntries(parts.map((part) => [part.type, part.value]));
   return new Date(Date.UTC(Number(value.year), Number(value.month) - 1, Number(value.day)));
+}
+
+function isSinhala(value: unknown) {
+  const language = String(value ?? '').trim().toLowerCase();
+  return language === 'si' || language.startsWith('si-') || language.includes('sinhala');
+}
+
+function reminderCopy(days: number, registration: string, sinhala: boolean) {
+  if (sinhala) {
+    if (days < 0) return {
+      title: 'රක්ෂණය කල් ඉකුත් වී ඇත',
+      body: `${registration} වාහනයේ රක්ෂණය කල් ඉකුත් වී ඇත. කරුණාකර රක්ෂණය අලුත් කරන්න.`,
+    };
+    if (days === 0) return {
+      title: 'රක්ෂණය අද කල් ඉකුත් වේ',
+      body: `${registration} වාහනයේ රක්ෂණය අද කල් ඉකුත් වේ.`,
+    };
+    return {
+      title: 'රක්ෂණ මතක් කිරීම',
+      body: `${registration} වාහනයේ රක්ෂණය දින ${days}කින් කල් ඉකුත් වේ. රක්ෂණ ඔප්පුව පරීක්ෂා කර අවශ්‍ය නම් අලුත් කරන්න.`,
+    };
+  }
+  if (days < 0) return {
+    title: 'Insurance expired',
+    body: `${registration} insurance has expired. Please renew your cover.`,
+  };
+  if (days === 0) return {
+    title: 'Insurance expires today',
+    body: `${registration} insurance expires today.`,
+  };
+  return {
+    title: 'Insurance reminder',
+    body: `${registration} insurance expires in ${days} days. Review or renew your policy.`,
+  };
 }
 
 Deno.serve(async (req) => {
@@ -94,57 +151,77 @@ Deno.serve(async (req) => {
       .eq('id', policyId)
       .single();
     if (error || !policy) return json({ error: 'Policy not found' }, 404);
-    if (policy.policy_state !== 'active') return json({ error: 'Only active policies can receive expiry reminders' }, 400);
+    if (policy.policy_state !== 'active') {
+      return json({ error: 'Only active policies can receive expiry reminders' }, 400);
+    }
 
     const { data: ownerProfile } = await service
       .from('profiles')
-      .select('role,is_active,account_status')
+      .select('role,is_active,account_status,preferred_language')
       .eq('id', policy.user_id)
       .maybeSingle();
     if (!ownerProfile?.is_active || ownerProfile.account_status !== 'active' || ownerProfile.role !== 'vehicle_owner') {
       return json({ error: 'Vehicle owner account is inactive or unavailable' }, 400);
     }
 
+    const { data: preferences } = await service
+      .from('notification_preferences')
+      .select('insurance_reminders')
+      .eq('user_id', policy.user_id)
+      .maybeSingle();
+    if (preferences?.insurance_reminders === false) {
+      return json({ ok: true, skipped: 'disabled_by_user_preference', pushes_sent: 0 });
+    }
+
     const expiry = new Date(`${policy.expiry_date}T00:00:00Z`);
     const days = Math.round((expiry.getTime() - sriLankaToday().getTime()) / 86400000);
     const registration = (policy.vehicles as { registration_number?: string } | null)?.registration_number ?? 'Your vehicle';
-    const title = days < 0 ? 'Insurance expired' : days === 0 ? 'Insurance expires today' : 'Insurance reminder';
-    const body = days < 0
-      ? `${registration} insurance has expired. Please renew your cover.`
-      : days === 0
-        ? `${registration} insurance expires today.`
-        : `${registration} insurance expires in ${days} days. Review or renew your policy.`;
+    const copy = reminderCopy(days, registration, isSinhala(ownerProfile.preferred_language));
+    const priority: 'high' | 'normal' = days <= 1 ? 'high' : 'normal';
 
     const { data: devices, error: tokenError } = await service
       .from('device_tokens')
-      .select('token')
+      .select('id,token')
       .eq('user_id', policy.user_id)
       .eq('is_active', true);
     if (tokenError) return json({ error: tokenError.message }, 400);
 
+    const bearer = devices?.length ? await accessToken() : '';
     let sent = 0;
     const pushErrors: string[] = [];
     for (const device of devices ?? []) {
-      try {
-        await sendPush(device.token, title, body, policy.id);
+      const result = await sendPush(bearer, device.token, copy.title, copy.body, policy.id, priority);
+      if (result.ok) {
         sent += 1;
-      } catch (pushError) {
-        pushErrors.push(pushError instanceof Error ? pushError.message : String(pushError));
+      } else {
+        pushErrors.push(`FCM ${result.status}: ${result.text}`);
+        const invalid = result.status === 404 || result.text.includes('UNREGISTERED');
+        if (invalid) {
+          await service.from('device_tokens')
+            .update({ is_active: false, updated_at: new Date().toISOString() })
+            .eq('id', device.id);
+        }
       }
     }
 
     await service.from('notification_history').upsert({
       user_id: policy.user_id,
       policy_id: policy.id,
+      vehicle_id: null,
       reminder_days: days,
-      title,
-      body,
+      notification_type: 'insurance_expiry',
+      priority,
+      title: copy.title,
+      body: copy.body,
+      data: { type: 'insurance_expiry', policy_id: policy.id },
+      dedupe_key: `insurance_expiry:${policy.id}:${days}`,
       delivery_count: sent,
       sent_at: new Date().toISOString(),
     }, { onConflict: 'policy_id,reminder_days' });
 
     return json({ ok: pushErrors.length === 0, pushes_sent: sent, errors: pushErrors.slice(0, 5) });
   } catch (error) {
-    return json({ error: error instanceof Error ? error.message : String(error) }, 401);
+    const message = error instanceof Error ? error.message : String(error);
+    return json({ error: message }, message.includes('Authentication') || message.includes('session') ? 401 : 403);
   }
 });

@@ -1,0 +1,23 @@
+InsureDrive v1.5.3.2 - Bottom Navigation Alignment Fix
+
+Fixes:
+- Replaced the standard 5-item Material NavigationBar at the bottom with a responsive custom bottom navigation bar.
+- Prevents English labels such as Notifications from breaking into awkward 3-line text.
+- Prevents Sinhala labels from overlapping neighbouring navigation items.
+- Uses a fixed two-line centered label area for narrow Android phones.
+- Gives Sinhala labels slightly more vertical space for taller glyphs.
+- Keeps selected/unselected icons, notification badge, blue selected indicator, dark mode and light mode.
+- Applies to Vehicle Owner, Insurance Officer and Administrator quick navigation bars.
+
+Recommended update for an existing local project:
+Replace only:
+  lib/screens/app_shell.dart
+
+Then run:
+  flutter clean
+  flutter pub get
+  flutter test
+  flutter run
+
+For a new Android release APK:
+  flutter build apk --release

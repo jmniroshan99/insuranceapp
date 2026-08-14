@@ -16,6 +16,7 @@ class Vehicle {
     this.color,
     this.registrationDate,
     this.isActive = true,
+    this.ownerAssignedAt,
     this.createdAt,
   });
 
@@ -35,6 +36,7 @@ class Vehicle {
   final String? color;
   final DateTime? registrationDate;
   final bool isActive;
+  final DateTime? ownerAssignedAt;
   final DateTime? createdAt;
 
   String get displayName => '$make $model';
@@ -55,6 +57,7 @@ class Vehicle {
     String? color,
     DateTime? registrationDate,
     bool? isActive,
+    DateTime? ownerAssignedAt,
   }) {
     return Vehicle(
       id: id,
@@ -73,6 +76,7 @@ class Vehicle {
       color: color ?? this.color,
       registrationDate: registrationDate ?? this.registrationDate,
       isActive: isActive ?? this.isActive,
+      ownerAssignedAt: ownerAssignedAt ?? this.ownerAssignedAt,
       createdAt: createdAt,
     );
   }

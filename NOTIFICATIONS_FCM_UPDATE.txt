@@ -1,0 +1,41 @@
+InsureDrive v1.5.5 — Device Notifications / FCM Upgrade
+======================================================
+
+Added:
+- One-time bilingual notification permission explainer
+- Android 13+ POST_NOTIFICATIONS readiness
+- iOS alert/badge/sound request through Firebase Messaging
+- FCM token registration + refresh handling
+- Secure same-device token ownership switching on login/logout
+- Four Android notification channels
+- Foreground local notifications
+- Background/terminated notification-tap routing
+- Notification Settings screen
+- User notification category preferences
+- Administrator notification test tools
+- Generic vehicle/policy/security notification history
+- Server-side notification preference enforcement
+- Secure send-push-notification Edge Function
+- Updated send-policy-reminder
+- Updated check-expiring-policies
+- Sinhala + English strings
+- Dark/light compatible UI
+- Reminder duplicate protection
+- Invalid FCM token cleanup
+- Setup and APK instructions
+
+Required before real pushes work:
+1. Run flutterfire configure for your Firebase project.
+2. Run supabase/NOTIFICATIONS_FCM_UPGRADE_RUN_THIS.sql.
+3. Set Firebase service-account values as Supabase secrets.
+4. Deploy send-push-notification, send-policy-reminder, check-expiring-policies, and admin-manage-users.
+5. On Android, generate android/ if missing and run scripts/configure_android_notifications.ps1.
+6. Test on a physical device.
+
+No Firebase service-account private key or Supabase service-role key belongs in Flutter source code.
+
+Additional hardening:
+- Recovers local-notification payload navigation on cold start.
+- Keeps the Android status-bar notification icon in release/R8 builds.
+- Secure dispatcher includes a future-safe password_changed security event.
+- New-device login alerts remain disabled unless reliable device identity exists.

@@ -1,0 +1,20 @@
+InsureDrive v1.5.4 Owner Assignment Validation
+
+Static/source checks completed in the artifact environment:
+- Dart delimiter balance checked for all changed Dart files.
+- Sinhala localization map checked for duplicate keys: none.
+- Ownership mutation removed from ordinary SupabaseRepository.updateVehicle().
+- assign_vehicle_owner RPC call wired through repository/controller/UI.
+- Hard Flutter role rule: only UserRole.administrator can assign.
+- SQL RPC directly validates active Administrator + active Vehicle Owner.
+- vehicles.user_id/owner_name/owner_assigned_at excluded from ordinary UPDATE grants.
+- Existing owner-only SELECT relationship (vehicles.user_id = auth.uid()) preserved by the prior RLS layer.
+- Existing NOT NULL ownership rule preserved; unassign is intentionally not enabled.
+
+Not run in this artifact environment:
+- flutter analyze
+- flutter test
+- Android APK compilation
+- Live Supabase migration execution
+
+Run those checks locally after applying the SQL migration.

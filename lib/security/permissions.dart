@@ -35,6 +35,7 @@ enum AppPermission {
   viewLoginActivities,
   viewAuditLogs,
   manageSystemSettings,
+  manageRevenueLicence,
 }
 
 extension AppPermissionX on AppPermission {
@@ -69,6 +70,7 @@ extension AppPermissionX on AppPermission {
         AppPermission.viewLoginActivities => 'view_login_activities',
         AppPermission.viewAuditLogs => 'view_audit_logs',
         AppPermission.manageSystemSettings => 'manage_system_settings',
+        AppPermission.manageRevenueLicence => 'manage_revenue_licence',
       };
 
   String get label => switch (this) {
@@ -102,6 +104,7 @@ extension AppPermissionX on AppPermission {
         AppPermission.viewLoginActivities => 'View login activity',
         AppPermission.viewAuditLogs => 'View audit logs',
         AppPermission.manageSystemSettings => 'Manage system settings',
+        AppPermission.manageRevenueLicence => 'Manage revenue licence',
       };
 
   String get category => switch (this) {
@@ -132,6 +135,7 @@ extension AppPermissionX on AppPermission {
         AppPermission.viewReports || AppPermission.viewOperationalReports => 'Reports',
         AppPermission.viewLoginActivities || AppPermission.viewAuditLogs => 'Security',
         AppPermission.manageSystemSettings => 'System',
+        AppPermission.manageRevenueLicence => 'Vehicle compliance',
       };
 
   bool allowedForRole(UserRole role) {
@@ -160,6 +164,7 @@ extension AppPermissionX on AppPermission {
       AppPermission.viewOwnNotifications,
       AppPermission.resendNotifications,
       AppPermission.viewOperationalReports,
+      AppPermission.manageRevenueLicence,
     }.contains(this);
   }
 
@@ -221,6 +226,7 @@ class RoleAccess {
       AppPermission.viewLoginActivities,
       AppPermission.viewAuditLogs,
       AppPermission.manageSystemSettings,
+      AppPermission.manageRevenueLicence,
     },
     UserRole.insuranceOfficer: {
       AppPermission.viewOwnProfile,

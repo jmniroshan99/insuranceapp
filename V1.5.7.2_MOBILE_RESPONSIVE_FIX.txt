@@ -1,0 +1,27 @@
+InsureDrive v1.5.7.2 - Full Fixed Source
+
+Changes in this build:
+- Includes all v1.5.7 Vehicle Card Compliance functionality.
+- Includes the v1.5.7.1 RenderFlex/infinite-height layout correction.
+- Vehicle screen and Vehicle Compliance strip are mobile responsive.
+- Mobile (<620px): search/register controls stack vertically.
+- Mobile (<560px): Insurance, Revenue Licence and Emission cards stack vertically.
+- Tablet: responsive two-column compliance layout.
+- Desktop: three-column compliance layout.
+- Long Sinhala/English labels wrap safely.
+- Admin actions and Revenue Licence actions wrap instead of overflowing.
+- Dark and light mode preserved.
+- Supabase/RBAC/FCM/vehicle owner assignment/compliance logic preserved.
+
+After extracting, run:
+  flutter clean
+  flutter pub get
+  flutter analyze
+  flutter test
+  flutter run -d chrome
+
+If android/ is absent, generate it once with:
+  flutter create . --platforms=android --org lk.insuredrive
+
+Then configure Android permissions/notifications as previously documented and build:
+  flutter build apk --release

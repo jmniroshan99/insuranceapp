@@ -1,0 +1,35 @@
+InsureDrive v1.5.7 static validation
+===================================
+
+Base: v1.5.6.1 compile-fixed source.
+
+Validated in artifact environment:
+- Local Dart imports: 0 missing.
+- Dart (), {}, [] delimiter balance: 0 mismatches in all Dart files.
+- Sinhala localization exact-key duplicates: 0.
+- Revenue Licence model/repository includes notes.
+- Revenue Licence source mapping includes actual / verified / manual / estimated.
+- Direct vehicle-card compliance strip is wired to centralized ComplianceCalculator.
+- Vehicle card opens existing full compliance detail sheet.
+- Administrator Add/Edit/Renew Revenue Licence calls existing controller security checks.
+- Official service is opened externally via url_launcher.
+- SQL patch adds notes + actual source and preserves existing RLS/audit tables.
+- Unit test source expanded for overdue days, overall status and source mapping.
+
+Not executed here:
+- flutter analyze
+- flutter test
+- physical Android/iOS run
+- live Supabase migration
+
+Reason: Flutter/Android SDK and the user's live Supabase credentials are not installed in this artifact environment.
+
+Required user-side sequence:
+1. Run supabase/VEHICLE_CARD_COMPLIANCE_RUN_THIS.sql.
+2. Run supabase/VERIFY_VEHICLE_CARD_COMPLIANCE.sql.
+3. flutter clean
+4. flutter pub get
+5. flutter analyze
+6. flutter test
+7. flutter run -d chrome (or flutter run on Android)
+8. flutter build apk --release

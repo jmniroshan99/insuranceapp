@@ -77,12 +77,12 @@ class NotificationsScreen extends StatelessWidget {
                         width: 42,
                         height: 42,
                         decoration: BoxDecoration(
-                          color: AppColors.warning.withValues(alpha: 0.13),
+                          color: _notificationColor(item.type).withValues(alpha: 0.13),
                           borderRadius: BorderRadius.circular(13),
                         ),
-                        child: const Icon(
-                          Icons.notifications_active_rounded,
-                          color: AppColors.warning,
+                        child: Icon(
+                          _notificationIcon(item.type),
+                          color: _notificationColor(item.type),
                         ),
                       ),
                       const SizedBox(width: 12),
@@ -130,27 +130,39 @@ class NotificationsScreen extends StatelessWidget {
                           ],
                         ),
                       ),
-                      if (controller.can(AppPermission.resendNotifications))
-                        IconButton(
-                          tooltip: context.tr('Resend reminder'),
-                          onPressed: () async {
-                            final ok =
-                                await controller.resendReminder(item.policyId);
-                            if (context.mounted) {
-                              ScaffoldMessenger.of(context).showSnackBar(
-                                SnackBar(
-                                  content: LText(
-                                    ok
-                                        ? 'Reminder resend requested.'
-                                        : (controller.actionError ??
-                                            'Unable to resend reminder.'),
-                                  ),
-                                ),
-                              );
-                            }
-                          },
-                          icon: const Icon(Icons.send_rounded),
-                        ),
+                      Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          if (controller.isOwner && !item.isRead)
+                            IconButton(
+                              tooltip: context.tr('Mark as read'),
+                              onPressed: () => controller.markNotificationRead(item),
+                              icon: const Icon(Icons.done_rounded),
+                            ),
+                          if (controller.can(AppPermission.resendNotifications) &&
+                              item.policyId != null &&
+                              item.reminderDays != null)
+                            IconButton(
+                              tooltip: context.tr('Resend reminder'),
+                              onPressed: () async {
+                                final ok = await controller.resendReminder(item.policyId!);
+                                if (context.mounted) {
+                                  ScaffoldMessenger.of(context).showSnackBar(
+                                    SnackBar(
+                                      content: LText(
+                                        ok
+                                            ? 'Reminder resend requested.'
+                                            : (controller.actionError ??
+                                                'Unable to resend reminder.'),
+                                      ),
+                                    ),
+                                  );
+                                }
+                              },
+                              icon: const Icon(Icons.send_rounded),
+                            ),
+                        ],
+                      ),
                     ],
                   ),
                 );
@@ -162,4 +174,23 @@ class NotificationsScreen extends StatelessWidget {
       ),
     );
   }
+}
+
+
+IconData _notificationIcon(String type) {
+  if (type == 'insurance_expiry') return Icons.schedule_rounded;
+  if (type.startsWith('vehicle_')) return Icons.directions_car_rounded;
+  if (type.startsWith('policy_')) return Icons.policy_rounded;
+  if (type.contains('security') || type.contains('account') || type.contains('access')) {
+    return Icons.security_rounded;
+  }
+  return Icons.notifications_active_rounded;
+}
+
+Color _notificationColor(String type) {
+  if (type.contains('security') || type.contains('account') || type.contains('access')) {
+    return AppColors.danger;
+  }
+  if (type == 'insurance_expiry') return AppColors.warning;
+  return AppColors.electricBlue;
 }

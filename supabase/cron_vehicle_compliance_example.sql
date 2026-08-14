@@ -1,0 +1,4 @@
+-- Example only. Schedule your deployed check-vehicle-compliance Edge Function
+-- once daily, preferably after midnight Asia/Colombo. Keep CRON_SECRET private.
+-- The exact pg_cron/net setup depends on your Supabase project configuration.
+-- Do not commit a real secret here.

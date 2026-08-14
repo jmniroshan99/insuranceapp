@@ -1,0 +1,17 @@
+InsureDrive v1.5.6 Vehicle Compliance Upgrade
+
+Adds:
+- Insurance due calculation
+- Revenue Licence due calculation
+- Emission / fitness due tracking
+- Registration-date estimate fallback (clearly labelled estimate)
+- FCM compliance reminders
+- Sinhala + English UI
+- Light + dark mode
+- RLS, indexes and audit logging
+- Official Government Revenue Licence external link
+
+Run: supabase/VEHICLE_COMPLIANCE_RUN_THIS.sql
+Verify: supabase/VERIFY_VEHICLE_COMPLIANCE.sql
+Deploy: npx supabase functions deploy check-vehicle-compliance
+- Revenue Licence renewal records preserve historical licence rows

@@ -1,8 +1,10 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'config/app_config.dart';
+import 'notifications/notification_service.dart';
 import 'l10n/app_localizations.dart';
 import 'screens/app_shell.dart';
 import 'screens/login_screen.dart';
@@ -20,6 +22,12 @@ Future<void> main() async {
     url: AppConfig.supabaseUrl,
     publishableKey: AppConfig.supabasePublishableKey,
   );
+
+  // Keep web development usable even before Firebase web push is configured.
+  // Android/iOS initialize FCM after flutterfire configure has generated project options.
+  if (!kIsWeb) {
+    await NotificationService.instance.initialize();
+  }
 
   runApp(const InsuranceApp());
 }

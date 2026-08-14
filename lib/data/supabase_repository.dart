@@ -3,8 +3,10 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import '../models/app_notification.dart';
 import '../models/app_user.dart';
 import '../models/insurance_policy.dart';
+import '../models/notification_preferences.dart';
 import '../models/security_activity.dart';
 import '../models/vehicle.dart';
+import '../models/vehicle_compliance.dart';
 import '../security/permissions.dart';
 
 class SupabaseRepository {
@@ -26,7 +28,7 @@ class SupabaseRepository {
   static const _vehicleColumns =
       'id, user_id, owner_name, registration_number, vehicle_type, make, model, manufacture_year, '
       'chassis_number, engine_number, province, district, fuel_type, color, registration_date, '
-      'is_active, created_at';
+      'is_active, owner_assigned_at, created_at';
 
   Future<AppUser?> restoreUser() async {
     if (_client.auth.currentSession == null) return null;
@@ -95,6 +97,127 @@ class SupabaseRepository {
   Future<void> recordSessionRestored() =>
       recordAuthActivity(eventType: 'session_restored', success: true);
 
+  Future<void> upsertDeviceToken({
+    required String userId,
+    required String token,
+    required String platform,
+    required String deviceId,
+  }) async {
+    if (_client.auth.currentUser?.id != userId) {
+      throw StateError('Device token can only be registered for the signed-in user.');
+    }
+    await _client.rpc('register_device_token', params: {
+      'p_token': token,
+      'p_platform': platform,
+      'p_device_id': deviceId,
+    });
+  }
+
+  Future<void> deactivateDeviceToken({
+    required String userId,
+    required String token,
+  }) async {
+    await _client
+        .from('device_tokens')
+        .update({
+          'is_active': false,
+          'updated_at': DateTime.now().toUtc().toIso8601String(),
+        })
+        .eq('user_id', userId)
+        .eq('token', token);
+  }
+
+  Future<void> deleteDeviceToken({
+    required String userId,
+    required String token,
+  }) async {
+    if (_client.auth.currentUser?.id != userId) return;
+    await _client.rpc('unregister_device_token', params: {'p_token': token});
+  }
+
+  Future<NotificationPreferences> loadNotificationPreferences(String userId) async {
+    final row = await _client
+        .from('notification_preferences')
+        .select(
+          'insurance_reminders, vehicle_updates, policy_updates, security_alerts, general_notifications',
+        )
+        .eq('user_id', userId)
+        .maybeSingle();
+    return NotificationPreferences.fromMap(
+      row == null ? null : Map<String, dynamic>.from(row),
+    );
+  }
+
+  Future<void> saveNotificationPreferences(
+    String userId,
+    NotificationPreferences preferences,
+  ) async {
+    await _client.from('notification_preferences').upsert({
+      'user_id': userId,
+      ...preferences.toMap(),
+      'updated_at': DateTime.now().toUtc().toIso8601String(),
+    }, onConflict: 'user_id');
+  }
+
+  Future<void> sendNotificationTest(String type) async {
+    final response = await _client.functions.invoke(
+      'send-push-notification',
+      body: {'event_type': type, 'test': true},
+    );
+    if (response.status < 200 || response.status >= 300) {
+      throw StateError(_functionMessage(response.data));
+    }
+  }
+
+  Future<void> sendVehicleAssignmentNotification({
+    required String ownerId,
+    required String vehicleId,
+  }) async {
+    final response = await _client.functions.invoke(
+      'send-push-notification',
+      body: {
+        'event_type': 'vehicle_assigned',
+        'target_user_id': ownerId,
+        'vehicle_id': vehicleId,
+      },
+    );
+    if (response.status < 200 || response.status >= 300) {
+      throw StateError(_functionMessage(response.data));
+    }
+  }
+
+  Future<void> sendPolicyEventNotification({
+    required String eventType,
+    required String policyId,
+  }) async {
+    final response = await _client.functions.invoke(
+      'send-push-notification',
+      body: {
+        'event_type': eventType,
+        'policy_id': policyId,
+      },
+    );
+    if (response.status < 200 || response.status >= 300) {
+      throw StateError(_functionMessage(response.data));
+    }
+  }
+
+  Future<void> sendSecurityEventNotification({
+    required String eventType,
+    required String targetUserId,
+  }) async {
+    final response = await _client.functions.invoke(
+      'send-push-notification',
+      body: {
+        'event_type': eventType,
+        'target_user_id': targetUserId,
+      },
+    );
+    if (response.status < 200 || response.status >= 300) {
+      throw StateError(_functionMessage(response.data));
+    }
+  }
+
   Future<void> recordAuthActivity({
     required String eventType,
     required bool success,
@@ -130,6 +253,34 @@ class SupabaseRepository {
         .from('profiles')
         .select(_profileColumns)
         .order('created_at', ascending: false)
+        .range(offset, offset + limit - 1);
+    return (rows as List)
+        .map((row) => _userFromRow(Map<String, dynamic>.from(row as Map)))
+        .toList(growable: false);
+  }
+
+  Future<List<AppUser>> searchActiveVehicleOwners({
+    String query = '',
+    int offset = 0,
+    int limit = 20,
+  }) async {
+    var request = _client
+        .from('profiles')
+        .select(_profileColumns)
+        .eq('role', 'vehicle_owner')
+        .eq('is_active', true)
+        .eq('account_status', 'active');
+
+    final normalized = query.trim();
+    if (normalized.isNotEmpty) {
+      final safe = normalized.replaceAll(',', ' ').replaceAll('(', ' ').replaceAll(')', ' ');
+      request = request.or(
+        'full_name.ilike.%$safe%,nic_number.ilike.%$safe%,phone.ilike.%$safe%,email.ilike.%$safe%',
+      );
+    }
+
+    final rows = await request
+        .order('full_name')
         .range(offset, offset + limit - 1);
     return (rows as List)
         .map((row) => _userFromRow(Map<String, dynamic>.from(row as Map)))
@@ -218,7 +369,7 @@ class SupabaseRepository {
     final rows = await _client
         .from('notification_history')
         .select(
-          'id, user_id, policy_id, reminder_days, title, body, sent_at, delivery_count, read_at',
+          'id, user_id, policy_id, vehicle_id, reminder_days, notification_type, priority, title, body, sent_at, delivery_count, read_at',
         )
         .order('sent_at', ascending: false)
         .limit(limit);
@@ -229,7 +380,10 @@ class SupabaseRepository {
         title: (data['title'] ?? '').toString(),
         message: (data['body'] ?? '').toString(),
         createdAt: DateTime.parse(data['sent_at'].toString()).toLocal(),
-        policyId: data['policy_id'] as String,
+        policyId: _nullableString(data['policy_id']),
+        vehicleId: _nullableString(data['vehicle_id']),
+        type: (data['notification_type'] ?? 'insurance_expiry').toString(),
+        priority: (data['priority'] ?? 'normal').toString(),
         ownerId: _nullableString(data['user_id']),
         reminderDays: _toInt(data['reminder_days']),
         deliveryCount: _toInt(data['delivery_count']) ?? 0,
@@ -344,8 +498,9 @@ class SupabaseRepository {
     final row = await _client
         .from('vehicles')
         .update({
-          'user_id': vehicle.ownerId,
-          'owner_name': vehicle.ownerName,
+          // Ownership is intentionally NOT editable through a normal table update.
+          // It must go through assign_vehicle_owner(), which re-validates the
+          // Administrator and target Vehicle Owner server-side.
           'registration_number': vehicle.registrationNumber,
           'vehicle_type': vehicle.vehicleType,
           'make': vehicle.make,
@@ -366,6 +521,20 @@ class SupabaseRepository {
         .select(_vehicleColumns)
         .single();
     return _vehicleFromRow(Map<String, dynamic>.from(row));
+  }
+
+  Future<Vehicle> assignVehicleOwner({
+    required String vehicleId,
+    required String ownerId,
+  }) async {
+    final result = await _client.rpc('assign_vehicle_owner', params: {
+      'target_vehicle_id': vehicleId,
+      'target_owner_id': ownerId,
+    });
+    if (result is! Map) {
+      throw StateError('Invalid vehicle assignment response.');
+    }
+    return _vehicleFromRow(Map<String, dynamic>.from(result));
   }
 
   Future<void> setVehicleActive(String vehicleId, bool active) async {
@@ -445,6 +614,200 @@ class SupabaseRepository {
       'policy_id': policyId,
       'note': note,
     });
+  }
+
+
+  Future<List<RevenueLicence>> loadRevenueLicences({
+    int offset = 0,
+    int limit = 200,
+  }) async {
+    try {
+      final rows = await _client
+          .from('vehicle_revenue_licences')
+          .select(
+            'id, vehicle_id, licence_number, issue_date, expiry_date, source, verified_at, annual_fee, notes, created_at, updated_at',
+          )
+          .order('expiry_date', ascending: false)
+          .range(offset, offset + limit - 1);
+      return (rows as List)
+          .map((row) => _revenueLicenceFromRow(
+                Map<String, dynamic>.from(row as Map),
+              ))
+          .toList(growable: false);
+    } catch (_) {
+      return const <RevenueLicence>[];
+    }
+  }
+
+  Future<List<EmissionCertificate>> loadEmissionCertificates({
+    int offset = 0,
+    int limit = 200,
+  }) async {
+    try {
+      final rows = await _client
+          .from('vehicle_emission_certificates')
+          .select(
+            'id, vehicle_id, certificate_number, provider, issue_date, expiry_date, is_required, created_at, updated_at',
+          )
+          .order('expiry_date', ascending: false)
+          .range(offset, offset + limit - 1);
+      return (rows as List)
+          .map((row) => _emissionCertificateFromRow(
+                Map<String, dynamic>.from(row as Map),
+              ))
+          .toList(growable: false);
+    } catch (_) {
+      return const <EmissionCertificate>[];
+    }
+  }
+
+  Future<List<FitnessCertificate>> loadFitnessCertificates({
+    int offset = 0,
+    int limit = 200,
+  }) async {
+    try {
+      final rows = await _client
+          .from('vehicle_fitness_certificates')
+          .select(
+            'id, vehicle_id, certificate_number, issue_date, expiry_date, is_required, created_at, updated_at',
+          )
+          .order('expiry_date', ascending: false)
+          .range(offset, offset + limit - 1);
+      return (rows as List)
+          .map((row) => _fitnessCertificateFromRow(
+                Map<String, dynamic>.from(row as Map),
+              ))
+          .toList(growable: false);
+    } catch (_) {
+      return const <FitnessCertificate>[];
+    }
+  }
+
+  Future<Set<DateTime>> loadSriLankaPublicHolidays() async {
+    try {
+      final rows = await _client
+          .from('sri_lanka_public_holidays')
+          .select('holiday_date');
+      return (rows as List)
+          .map((row) => DateTime.parse(
+                (row as Map)['holiday_date'].toString(),
+              ))
+          .toSet();
+    } catch (_) {
+      return const <DateTime>{};
+    }
+  }
+
+  Future<Map<String, double>> loadComplianceSettings() async {
+    try {
+      final rows = await _client
+          .from('vehicle_compliance_settings')
+          .select('setting_key, numeric_value');
+      final result = <String, double>{};
+      for (final row in rows as List) {
+        final data = Map<String, dynamic>.from(row as Map);
+        final key = data['setting_key']?.toString();
+        if (key == null) continue;
+        final raw = data['numeric_value'];
+        if (raw != null) result[key] = _toDouble(raw);
+      }
+      return result;
+    } catch (_) {
+      return const <String, double>{};
+    }
+  }
+
+  Future<void> saveComplianceSetting(String key, double value) async {
+    await _client.from('vehicle_compliance_settings').upsert({
+      'setting_key': key,
+      'numeric_value': value,
+      'updated_by': _client.auth.currentUser?.id,
+      'updated_at': DateTime.now().toUtc().toIso8601String(),
+    }, onConflict: 'setting_key');
+  }
+
+  Future<RevenueLicence> saveRevenueLicence(RevenueLicence licence) async {
+    final payload = {
+      'vehicle_id': licence.vehicleId,
+      'licence_number': licence.licenceNumber.trim(),
+      'issue_date': _dateOnly(licence.issueDate),
+      'expiry_date': _dateOnly(licence.expiryDate),
+      'source': licence.source.databaseValue,
+      'verified_at': licence.verifiedAt?.toUtc().toIso8601String(),
+      'annual_fee': licence.annualFee,
+      'notes': _nullIfEmpty(licence.notes),
+      'updated_at': DateTime.now().toUtc().toIso8601String(),
+    };
+    final row = licence.id.isEmpty
+        ? await _client
+            .from('vehicle_revenue_licences')
+            .insert(payload)
+            .select()
+            .single()
+        : await _client
+            .from('vehicle_revenue_licences')
+            .update(payload)
+            .eq('id', licence.id)
+            .select()
+            .single();
+    return _revenueLicenceFromRow(Map<String, dynamic>.from(row));
+  }
+
+  Future<EmissionCertificate> saveEmissionCertificate(
+    EmissionCertificate certificate,
+  ) async {
+    final payload = {
+      'vehicle_id': certificate.vehicleId,
+      'certificate_number': _nullIfEmpty(certificate.certificateNumber),
+      'provider': _nullIfEmpty(certificate.provider),
+      'issue_date': _dateOnly(certificate.issueDate),
+      'expiry_date': _dateOnly(certificate.expiryDate),
+      'is_required': certificate.required,
+      'updated_at': DateTime.now().toUtc().toIso8601String(),
+    };
+    final row = certificate.id.isEmpty
+        ? await _client
+            .from('vehicle_emission_certificates')
+            .insert(payload)
+            .select()
+            .single()
+        : await _client
+            .from('vehicle_emission_certificates')
+            .update(payload)
+            .eq('id', certificate.id)
+            .select()
+            .single();
+    return _emissionCertificateFromRow(Map<String, dynamic>.from(row));
+  }
+
+  Future<FitnessCertificate> saveFitnessCertificate(
+    FitnessCertificate certificate,
+  ) async {
+    final payload = {
+      'vehicle_id': certificate.vehicleId,
+      'certificate_number': _nullIfEmpty(certificate.certificateNumber),
+      'issue_date': certificate.issueDate == null
+          ? null
+          : _dateOnly(certificate.issueDate!),
+      'expiry_date': certificate.expiryDate == null
+          ? null
+          : _dateOnly(certificate.expiryDate!),
+      'is_required': certificate.required,
+      'updated_at': DateTime.now().toUtc().toIso8601String(),
+    };
+    final row = certificate.id.isEmpty
+        ? await _client
+            .from('vehicle_fitness_certificates')
+            .insert(payload)
+            .select()
+            .single()
+        : await _client
+            .from('vehicle_fitness_certificates')
+            .update(payload)
+            .eq('id', certificate.id)
+            .select()
+            .single();
+    return _fitnessCertificateFromRow(Map<String, dynamic>.from(row));
   }
 
   Future<AppUser> updateOwnProfile({
@@ -618,6 +981,7 @@ class SupabaseRepository {
       color: _nullableString(data['color']),
       registrationDate: _dateTime(data['registration_date']),
       isActive: data['is_active'] is bool ? data['is_active'] as bool : true,
+      ownerAssignedAt: _dateTime(data['owner_assigned_at']),
       createdAt: _dateTime(data['created_at']),
     );
   }
@@ -641,6 +1005,56 @@ class SupabaseRepository {
         _ => PolicyState.active,
       },
       createdAt: _dateTime(data['created_at']),
+    );
+  }
+
+
+  static RevenueLicence _revenueLicenceFromRow(Map<String, dynamic> data) {
+    return RevenueLicence(
+      id: data['id'].toString(),
+      vehicleId: data['vehicle_id'].toString(),
+      licenceNumber: (data['licence_number'] ?? '').toString(),
+      issueDate: DateTime.parse(data['issue_date'].toString()),
+      expiryDate: DateTime.parse(data['expiry_date'].toString()),
+      source: ComplianceSourceX.fromDatabase(
+        _nullableString(data['source']),
+      ),
+      verifiedAt: _dateTime(data['verified_at']),
+      annualFee: data['annual_fee'] == null ? null : _toDouble(data['annual_fee']),
+      notes: _nullableString(data['notes']),
+      createdAt: _dateTime(data['created_at']),
+      updatedAt: _dateTime(data['updated_at']),
+    );
+  }
+
+  static EmissionCertificate _emissionCertificateFromRow(
+    Map<String, dynamic> data,
+  ) {
+    return EmissionCertificate(
+      id: data['id'].toString(),
+      vehicleId: data['vehicle_id'].toString(),
+      certificateNumber: _nullableString(data['certificate_number']),
+      provider: _nullableString(data['provider']),
+      issueDate: DateTime.parse(data['issue_date'].toString()),
+      expiryDate: DateTime.parse(data['expiry_date'].toString()),
+      required: data['is_required'] is bool ? data['is_required'] as bool : true,
+      createdAt: _dateTime(data['created_at']),
+      updatedAt: _dateTime(data['updated_at']),
+    );
+  }
+
+  static FitnessCertificate _fitnessCertificateFromRow(
+    Map<String, dynamic> data,
+  ) {
+    return FitnessCertificate(
+      id: data['id'].toString(),
+      vehicleId: data['vehicle_id'].toString(),
+      certificateNumber: _nullableString(data['certificate_number']),
+      issueDate: _dateTime(data['issue_date']),
+      expiryDate: _dateTime(data['expiry_date']),
+      required: data['is_required'] is bool ? data['is_required'] as bool : true,
+      createdAt: _dateTime(data['created_at']),
+      updatedAt: _dateTime(data['updated_at']),
     );
   }
 

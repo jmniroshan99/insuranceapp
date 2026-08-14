@@ -1,6 +1,12 @@
-# InsureDrive – Sri Lanka Vehicle Insurance Manager v1.5.2
+# InsureDrive – Sri Lanka Vehicle Insurance Manager v1.5.6
 
 Flutter + Supabase/PostgreSQL vehicle-insurance management application with production-oriented RBAC, Administrator-only vehicle registration, user-specific access privileges, richer customer profiles, login activity and audit logs.
+
+## v1.5.6 Vehicle Compliance
+
+This source now includes centralized Insurance / Revenue Licence / Emission / Fitness due-date calculations, a bilingual Vehicle Compliance screen, official Government Revenue Licence link, configurable penalty/holiday data, compliance RLS/audit logging and duplicate-protected FCM compliance reminders. See `docs/VEHICLE_COMPLIANCE.md`.
+
+Run `supabase/VEHICLE_COMPLIANCE_RUN_THIS.sql` after the earlier RBAC / owner-assignment / notifications migrations.
 
 ## Midnight Electric Blue UI Theme
 
@@ -15,7 +21,7 @@ Core palette:
 - Primary text: `#F3F7FF`
 - Secondary text: `#A9BAD9`
 
-See `docs/THEME_GUIDE.md` for the design system. The application is intentionally locked to the dark midnight theme so every role and screen uses the same visual identity.
+See `docs/THEME_GUIDE.md` for the design system. The application supports the Midnight Electric Blue dark theme and the professional light theme, with saved English/Sinhala language preference.
 
 ## Access model
 
@@ -48,6 +54,17 @@ If you already applied the v1.4 `RBAC_UPGRADE_RUN_THIS.sql`, do **not** recreate
 4. Open a new query and run `supabase/VERIFY_ADVANCED_ADMIN_SECURITY.sql`.
 
 For a brand-new Supabase project, first apply the base schema/RBAC files described in `docs/SUPABASE_SETUP.md`, then apply the advanced upgrade.
+
+## v1.5.4 Administrator vehicle-owner assignment
+
+After the existing advanced security upgrade, run:
+
+1. `supabase/VEHICLE_OWNER_ASSIGNMENT_RUN_THIS.sql`
+2. `supabase/VERIFY_VEHICLE_OWNER_ASSIGNMENT.sql`
+
+The v1.5.4 assignment layer removes ordinary client UPDATE access to `vehicles.user_id` and routes reassignment through the protected `assign_vehicle_owner` RPC. The RPC validates the authenticated Administrator and the active Vehicle Owner on the server and records ownership audit events. See `docs/VEHICLE_OWNER_ASSIGNMENT.md`.
+
+Because the current production schema keeps `vehicles.user_id NOT NULL`, vehicles cannot be left unassigned; use **Change Owner** to reassign directly to another active Vehicle Owner.
 
 The v1.5 advanced migration adds:
 - `profiles.account_status` (`active`, `inactive`, `suspended`)
@@ -159,6 +176,7 @@ flutter run -d chrome ^
 
 The scheduled backend supports:
 
+- 30 days before expiry (informational)
 - 10 days before expiry
 - 7 days
 - 3 days

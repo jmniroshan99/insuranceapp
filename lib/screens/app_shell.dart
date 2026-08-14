@@ -1,17 +1,22 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import '../l10n/app_localizations.dart';
 
 import '../models/app_user.dart';
+import '../notifications/notification_service.dart';
 import '../security/permissions.dart';
 import '../state/insurance_controller.dart';
 import '../theme/app_theme.dart';
 import 'access_privileges_screen.dart';
 import 'audit_logs_screen.dart';
 import 'customers_screen.dart';
+import 'compliance_screen.dart';
 import 'dashboard_screen.dart';
 import 'expiring_screen.dart';
 import 'login_activity_screen.dart';
 import 'notifications_screen.dart';
+import 'notification_settings_screen.dart';
 import 'policies_screen.dart';
 import 'profile_screen.dart';
 import 'reports_screen.dart';
@@ -30,6 +35,64 @@ class AppShell extends StatefulWidget {
 
 class _AppShellState extends State<AppShell> {
   String _routeId = 'dashboard';
+  StreamSubscription<NotificationNavigationRequest>? _notificationNavigationSubscription;
+  bool _permissionPromptOpened = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _notificationNavigationSubscription =
+        NotificationService.instance.navigationRequests.listen((request) {
+      if (!mounted) return;
+      _go(request.routeId);
+    });
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final pending = NotificationService.instance.takePendingInitialNavigation();
+      if (pending != null && mounted) _go(pending.routeId);
+      _offerNotificationPermission();
+    });
+  }
+
+  @override
+  void dispose() {
+    _notificationNavigationSubscription?.cancel();
+    super.dispose();
+  }
+
+  Future<void> _offerNotificationPermission() async {
+    if (_permissionPromptOpened || !mounted) return;
+    final shouldShow = await NotificationService.instance.shouldShowExplainer();
+    if (!shouldShow || !mounted) return;
+    _permissionPromptOpened = true;
+    final allow = await showDialog<bool>(
+      context: context,
+      barrierDismissible: false,
+      builder: (context) => AlertDialog(
+        icon: const Icon(Icons.notifications_active_rounded, size: 38),
+        title: const LText('Enable Notifications'),
+        content: const LText(
+          'Allow InsureDrive to notify you about insurance expiry dates, policy renewals, vehicle updates, security events, and other important account information.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const LText('Not Now'),
+          ),
+          FilledButton.icon(
+            onPressed: () => Navigator.pop(context, true),
+            icon: const Icon(Icons.notifications_active_rounded),
+            label: const LText('Allow Notifications'),
+          ),
+        ],
+      ),
+    );
+    if (allow == true) {
+      await widget.controller.requestNotificationPermission();
+    } else {
+      await widget.controller.dismissNotificationExplainer();
+    }
+    _permissionPromptOpened = false;
+  }
 
   List<_AppRoute> get _routes {
     final c = widget.controller;
@@ -51,6 +114,10 @@ class _AppShellState extends State<AppShell> {
       if (c.can(AppPermission.viewAllVehicles)) {
         routes.add(_route('vehicles', 'Vehicles', Icons.directions_car_outlined,
             Icons.directions_car_rounded, VehiclesScreen(controller: c)));
+      }
+      if (c.can(AppPermission.viewAllVehicles)) {
+        routes.add(_route('compliance', 'Vehicle Compliance', Icons.fact_check_outlined,
+            Icons.fact_check_rounded, ComplianceScreen(controller: c)));
       }
       if (c.can(AppPermission.viewAllPolicies)) {
         routes.add(_route('policies', 'Policies', Icons.policy_outlined,
@@ -107,6 +174,10 @@ class _AppShellState extends State<AppShell> {
         routes.add(_route('vehicles', 'Vehicles', Icons.directions_car_outlined,
             Icons.directions_car_rounded, VehiclesScreen(controller: c)));
       }
+      if (c.can(AppPermission.viewAllVehicles)) {
+        routes.add(_route('compliance', 'Vehicle Compliance', Icons.fact_check_outlined,
+            Icons.fact_check_rounded, ComplianceScreen(controller: c)));
+      }
       if (c.can(AppPermission.viewAllPolicies)) {
         routes.add(_route('policies', 'Policies', Icons.policy_outlined,
             Icons.policy_rounded, PoliciesScreen(controller: c)));
@@ -123,6 +194,10 @@ class _AppShellState extends State<AppShell> {
         routes.add(_route('vehicles', 'My Vehicles', Icons.directions_car_outlined,
             Icons.directions_car_rounded, VehiclesScreen(controller: c)));
       }
+      if (c.can(AppPermission.viewOwnVehicles)) {
+        routes.add(_route('compliance', 'Vehicle Compliance', Icons.fact_check_outlined,
+            Icons.fact_check_rounded, ComplianceScreen(controller: c)));
+      }
       if (c.can(AppPermission.viewOwnPolicies)) {
         routes.add(_route('policies', 'My Insurance', Icons.policy_outlined,
             Icons.policy_rounded, PoliciesScreen(controller: c)));
@@ -133,6 +208,14 @@ class _AppShellState extends State<AppShell> {
             NotificationsScreen(controller: c), badge: true));
       }
     }
+
+    routes.add(_route(
+      'notification_settings',
+      'Notification Settings',
+      Icons.notifications_active_outlined,
+      Icons.notifications_active_rounded,
+      NotificationSettingsScreen(controller: c),
+    ));
 
     if (c.can(AppPermission.viewOwnProfile)) {
       routes.add(_route('profile', c.isOwner ? 'My Profile' : 'Profile',
@@ -250,43 +333,11 @@ class _AppShellState extends State<AppShell> {
           ? null
           : SafeArea(
               minimum: const EdgeInsets.fromLTRB(12, 0, 12, 10),
-              child: Container(
-                decoration: BoxDecoration(
-                  borderRadius: BorderRadius.circular(24),
-                  border: Border.all(
-                    color: AppColors.softBlue.withValues(alpha: 0.20),
-                  ),
-                  boxShadow: [
-                    BoxShadow(
-                      blurRadius: 24,
-                      offset: const Offset(0, 12),
-                      color: AppColors.electricBlue.withValues(alpha: 0.12),
-                    ),
-                  ],
-                ),
-                child: ClipRRect(
-                  borderRadius: BorderRadius.circular(24),
-                  child: NavigationBar(
-                    selectedIndex: selectedQuick < 0 ? 0 : selectedQuick,
-                    onDestinationSelected: (index) => _go(quickRoutes[index].id),
-                    destinations: [
-                      for (final route in quickRoutes)
-                        NavigationDestination(
-                          icon: route.badge
-                              ? Badge(
-                                  isLabelVisible: widget.controller.unreadCount > 0,
-                                  label: LText('${widget.controller.unreadCount}'),
-                                  child: Icon(route.icon),
-                                )
-                              : Icon(route.icon),
-                          selectedIcon: Icon(route.selectedIcon),
-                          label: context.tr(
-                            route.title == 'My Insurance' ? 'Insurance' : route.title,
-                          ),
-                        ),
-                    ],
-                  ),
-                ),
+              child: _ResponsiveBottomNavigation(
+                routes: quickRoutes,
+                selectedIndex: selectedQuick < 0 ? 0 : selectedQuick,
+                controller: widget.controller,
+                onSelected: (index) => _go(quickRoutes[index].id),
               ),
             ),
     );
@@ -378,6 +429,173 @@ class _AppShellState extends State<AppShell> {
         ),
         const SizedBox(height: 12),
       ],
+    );
+  }
+}
+
+
+class _ResponsiveBottomNavigation extends StatelessWidget {
+  const _ResponsiveBottomNavigation({
+    required this.routes,
+    required this.selectedIndex,
+    required this.controller,
+    required this.onSelected,
+  });
+
+  final List<_AppRoute> routes;
+  final int selectedIndex;
+  final InsuranceController controller;
+  final ValueChanged<int> onSelected;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final isSinhala = controller.isSinhala;
+
+    // Sinhala labels need a little more vertical room because glyphs are
+    // taller than Latin text. Keeping a fixed two-line label slot prevents
+    // words from colliding with neighbouring destinations on narrow phones.
+    final barHeight = isSinhala ? 94.0 : 88.0;
+    final labelHeight = isSinhala ? 31.0 : 27.0;
+    final labelFontSize = isSinhala ? 9.8 : 10.0;
+
+    return Container(
+      height: barHeight,
+      decoration: BoxDecoration(
+        color: scheme.surface.withValues(alpha: isDark ? 0.97 : 0.99),
+        borderRadius: BorderRadius.circular(24),
+        border: Border.all(
+          color: AppColors.softBlue.withValues(alpha: 0.20),
+        ),
+        boxShadow: [
+          BoxShadow(
+            blurRadius: 24,
+            offset: const Offset(0, 12),
+            color: AppColors.electricBlue.withValues(alpha: 0.12),
+          ),
+        ],
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          for (var index = 0; index < routes.length; index++)
+            Expanded(
+              child: _BottomNavigationItem(
+                route: routes[index],
+                selected: index == selectedIndex,
+                unreadCount: controller.unreadCount,
+                labelHeight: labelHeight,
+                labelFontSize: labelFontSize,
+                onTap: () => onSelected(index),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+class _BottomNavigationItem extends StatelessWidget {
+  const _BottomNavigationItem({
+    required this.route,
+    required this.selected,
+    required this.unreadCount,
+    required this.labelHeight,
+    required this.labelFontSize,
+    required this.onTap,
+  });
+
+  final _AppRoute route;
+  final bool selected;
+  final int unreadCount;
+  final double labelHeight;
+  final double labelFontSize;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final labelKey = route.title == 'My Insurance' ? 'Insurance' : route.title;
+    final label = context.tr(labelKey);
+    final selectedColor = scheme.primary;
+    final unselectedColor = Theme.of(context).textTheme.bodyMedium?.color
+            ?.withValues(alpha: 0.72) ??
+        scheme.onSurfaceVariant;
+
+    final icon = route.badge
+        ? Badge(
+            isLabelVisible: unreadCount > 0,
+            label: Text(
+              '$unreadCount',
+              style: const TextStyle(fontSize: 9, fontWeight: FontWeight.w800),
+            ),
+            child: Icon(
+              selected ? route.selectedIcon : route.icon,
+              size: 27,
+              color: selected ? selectedColor : unselectedColor,
+            ),
+          )
+        : Icon(
+            selected ? route.selectedIcon : route.icon,
+            size: 27,
+            color: selected ? selectedColor : unselectedColor,
+          );
+
+    return Semantics(
+      button: true,
+      selected: selected,
+      label: label,
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          onTap: onTap,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(2, 7, 2, 5),
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                AnimatedContainer(
+                  duration: const Duration(milliseconds: 180),
+                  curve: Curves.easeOutCubic,
+                  width: 48,
+                  height: 34,
+                  alignment: Alignment.center,
+                  decoration: BoxDecoration(
+                    color: selected
+                        ? selectedColor.withValues(alpha: 0.18)
+                        : Colors.transparent,
+                    borderRadius: BorderRadius.circular(18),
+                  ),
+                  child: icon,
+                ),
+                const SizedBox(height: 3),
+                SizedBox(
+                  height: labelHeight,
+                  width: double.infinity,
+                  child: Center(
+                    child: Text(
+                      label,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      textAlign: TextAlign.center,
+                      softWrap: true,
+                      style: TextStyle(
+                        color: selected ? selectedColor : unselectedColor,
+                        fontSize: labelFontSize,
+                        height: 1.08,
+                        fontWeight: selected ? FontWeight.w900 : FontWeight.w700,
+                        fontFamilyFallback: AppFonts.fallback,
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
     );
   }
 }

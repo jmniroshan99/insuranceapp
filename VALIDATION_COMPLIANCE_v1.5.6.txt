@@ -1,0 +1,15 @@
+InsureDrive v1.5.6 Vehicle Compliance - Validation Summary
+
+Static checks completed in the artifact environment:
+- Parsed pubspec.yaml successfully (version 1.5.6+10).
+- Checked 52 Dart source/test files for balanced (), [] and {} delimiters.
+- Checked all relative Dart imports/exports: no missing local file references found.
+- Checked Sinhala localization map: 519 keys, no duplicate keys found.
+- Verified compliance SQL contains RLS-enabled Revenue Licence, emission, fitness, settings and holiday tables.
+- Verified manage_revenue_licence permission is Administrator-default and Officer-optional only.
+- Verified reminder schedules include 30, 10, 7, 3, 1, 0 and one expired follow-up stage.
+- Verified official Government Revenue Licence URL is opened externally and no scraper/API bypass is included.
+- Verified Revenue Licence renewal history can create a new record instead of overwriting the old record.
+
+Runtime note:
+Flutter/Dart SDK is not installed in this artifact container, so flutter analyze, flutter test and APK compilation were not executed here. Run those commands on the user's configured Windows Flutter machine before production deployment.

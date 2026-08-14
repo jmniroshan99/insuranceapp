@@ -1,0 +1,28 @@
+InsureDrive v1.5.4 - Administrator Vehicle Owner Assignment
+
+NEW
+- Administrator-only Assign/Change Vehicle Owner workflow.
+- Search active owners by name, NIC, phone, or email.
+- Paginated/debounced owner picker.
+- Secure PostgreSQL RPC: assign_vehicle_owner.
+- Ownership columns cannot be changed by ordinary client UPDATE.
+- RLS/role validation preserved.
+- Specific owner assignment/change audit events.
+- Sinhala + English labels.
+- Dark + light theme compatible UI.
+- owner_assigned_at timestamp.
+- Unit tests for hard ownership rules.
+
+CURRENT SCHEMA RULE
+- vehicles.user_id is NOT NULL, so a vehicle cannot be left unassigned.
+- To remove an owner, Administrator must reassign to another active Vehicle Owner.
+
+RUN IN SUPABASE
+1. VEHICLE_OWNER_ASSIGNMENT_RUN_THIS.sql
+2. VERIFY_VEHICLE_OWNER_ASSIGNMENT.sql
+
+No existing feature is intentionally removed.
+
+GPS NOTE
+- No GPS/location module (for example geolocator/flutter_map/vehicle_locations) was present in the v1.5.3.2 source used for this upgrade.
+- This release does not add/remove GPS code; implement the separate GPS module before claiming live tracking is available.

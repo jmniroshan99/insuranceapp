@@ -15,3 +15,14 @@ macos/Pods/
 *.jks
 *.keystore
 key.properties
+android/.kotlin/
+android/.kotlin/
+build/
+.dart_tool/
+.env
+supabase/.env
+supabase/.env.notifications
+android/local.properties
+android/key.properties
+*.jks
+*.keystore

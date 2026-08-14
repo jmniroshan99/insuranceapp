@@ -9,9 +9,14 @@ import '../data/supabase_repository.dart';
 import '../models/app_notification.dart';
 import '../models/app_user.dart';
 import '../models/insurance_policy.dart';
+import '../models/notification_preferences.dart';
 import '../models/security_activity.dart';
 import '../models/vehicle.dart';
+import '../models/vehicle_compliance.dart';
+import '../notifications/notification_service.dart';
 import '../security/permissions.dart';
+import '../security/vehicle_ownership_rules.dart';
+import '../services/compliance_calculator.dart';
 
 class InsuranceController extends ChangeNotifier {
   InsuranceController({SupabaseRepository? repository})
@@ -26,8 +31,16 @@ class InsuranceController extends ChangeNotifier {
   final List<AppUser> _directoryUsers = [];
   final List<LoginActivity> _loginActivities = [];
   final List<AuditLogEntry> _auditLogs = [];
+  final List<RevenueLicence> _revenueLicences = [];
+  final List<EmissionCertificate> _emissionCertificates = [];
+  final List<FitnessCertificate> _fitnessCertificates = [];
   Set<AppPermission> _effectivePermissions = <AppPermission>{};
   Map<String, int> _metrics = const {};
+  Map<String, double> _complianceSettings = const {};
+  Set<DateTime> _sriLankaPublicHolidays = const <DateTime>{};
+  NotificationPreferences _notificationPreferences = const NotificationPreferences();
+  NotificationPermissionState _notificationPermissionState = NotificationPermissionState.notDetermined;
+  bool _notificationBusy = false;
 
   AppUser? _currentUser;
   bool _loading = true;
@@ -45,6 +58,7 @@ class InsuranceController extends ChangeNotifier {
   String? _loginError;
   String? _actionError;
   StreamSubscription<AuthState>? _authSubscription;
+  StreamSubscription<void>? _notificationEventSubscription;
   bool _disposed = false;
 
   bool get loading => _loading;
@@ -57,15 +71,42 @@ class InsuranceController extends ChangeNotifier {
   bool get isSinhala => _locale.languageCode == 'si';
   bool get isDarkMode => _themeMode == ThemeMode.dark;
   bool get isAuthenticated => _currentUser != null;
+  bool get notificationServiceReady => NotificationService.instance.isReady;
+  bool get notificationBusy => _notificationBusy;
+  NotificationPreferences get notificationPreferences => _notificationPreferences;
+  NotificationPermissionState get notificationPermissionState => _notificationPermissionState;
   AppUser? get currentUser => _currentUser;
   String? get loginError => _loginError;
   String? get actionError => _actionError;
   List<AppUser> get directoryUsers => List.unmodifiable(_directoryUsers);
   List<LoginActivity> get loginActivities => List.unmodifiable(_loginActivities);
   List<AuditLogEntry> get auditLogs => List.unmodifiable(_auditLogs);
+  List<RevenueLicence> get revenueLicences => List.unmodifiable(_revenueLicences);
+  List<EmissionCertificate> get emissionCertificates => List.unmodifiable(_emissionCertificates);
+  List<FitnessCertificate> get fitnessCertificates => List.unmodifiable(_fitnessCertificates);
   List<AppUser> get customerOwners => List.unmodifiable(
         _directoryUsers.where((u) => u.role == UserRole.vehicleOwner && u.isActive),
       );
+
+  AppUser? ownerForOrNull(String ownerId) {
+    for (final user in _directoryUsers) {
+      if (user.id == ownerId && user.role == UserRole.vehicleOwner) return user;
+    }
+    return null;
+  }
+
+  Future<List<AppUser>> searchActiveVehicleOwners({
+    String query = '',
+    int offset = 0,
+    int limit = 20,
+  }) async {
+    if (!VehicleOwnershipRules.canAssign(role)) return const <AppUser>[];
+    return _repository.searchActiveVehicleOwners(
+      query: query,
+      offset: offset,
+      limit: limit,
+    );
+  }
 
   UserRole? get role => _currentUser?.role;
   bool get isOwner => role == UserRole.vehicleOwner;
@@ -82,13 +123,16 @@ class InsuranceController extends ChangeNotifier {
   }
   bool get canViewAllCustomers => can(AppPermission.viewCustomerOwners);
   bool get canManageUsers => can(AppPermission.viewAllUsers);
-  bool get canAddVehicle => isAdmin && can(AppPermission.addCustomerVehicle);
+  bool get canAddVehicle =>
+      VehicleOwnershipRules.canAssign(role) && can(AppPermission.addCustomerVehicle);
   bool get canAddPolicy => can(AppPermission.createPolicies) && _vehicles.isNotEmpty;
 
   List<Vehicle> get vehicles => List.unmodifiable(_vehicles);
   List<InsurancePolicy> get policies => List.unmodifiable(_policies);
   List<AppNotification> get notifications => List.unmodifiable(_notifications);
   Map<String, int> get metrics => Map.unmodifiable(_metrics);
+  Map<String, double> get complianceSettings => Map.unmodifiable(_complianceSettings);
+  Set<DateTime> get sriLankaPublicHolidays => Set.unmodifiable(_sriLankaPublicHolidays);
   bool get hasMoreVehicles => _hasMoreVehicles;
   bool get hasMorePolicies => _hasMorePolicies;
   bool get hasMoreUsers => _hasMoreUsers;
@@ -135,6 +179,7 @@ class InsuranceController extends ChangeNotifier {
       _currentUser = await _repository.restoreUser();
       if (_currentUser != null) {
         await _loadPermissions();
+        await _initializeNotificationsForCurrentUser();
         if (!_currentUser!.isActive) {
           final status = _currentUser!.accountStatus;
           await _repository.signOut();
@@ -191,6 +236,7 @@ class InsuranceController extends ChangeNotifier {
               _currentUser?.role != restored.role;
           _currentUser = restored;
           await _loadPermissions();
+          await _initializeNotificationsForCurrentUser();
 
           // initialize() owns the first data load. A later token refresh/sign-in
           // can recover an expired startup session without leaving the user stuck
@@ -233,6 +279,7 @@ class InsuranceController extends ChangeNotifier {
     try {
       _currentUser = await _repository.signIn(email, password);
       await _loadPermissions();
+      await _initializeNotificationsForCurrentUser();
       await _loadRemoteData();
       _loginError = null;
       return true;
@@ -249,6 +296,7 @@ class InsuranceController extends ChangeNotifier {
 
   Future<void> logout() async {
     try {
+      await NotificationService.instance.detachAuthenticatedUser();
       await _repository.signOut();
     } finally {
       _currentUser = null;
@@ -257,6 +305,85 @@ class InsuranceController extends ChangeNotifier {
       _clearData();
       _safeNotify();
     }
+  }
+
+  Future<void> _initializeNotificationsForCurrentUser() async {
+    final user = _currentUser;
+    if (user == null) return;
+    try {
+      await NotificationService.instance.attachAuthenticatedUser(
+        userId: user.id,
+        repository: _repository,
+      );
+      _notificationPermissionState = await NotificationService.instance.permissionState();
+      _notificationPreferences = await _repository.loadNotificationPreferences(user.id);
+      _notificationEventSubscription ??=
+          NotificationService.instance.receivedEvents.listen((_) async {
+        if (_currentUser == null || _disposed) return;
+        try {
+          _notifications
+            ..clear()
+            ..addAll(await _repository.loadNotificationHistory());
+          _safeNotify();
+        } catch (_) {}
+      });
+    } catch (_) {
+      // Notification setup must never block authentication or normal app use.
+    }
+  }
+
+  Future<NotificationPermissionState> requestNotificationPermission() async {
+    if (_notificationBusy) return _notificationPermissionState;
+    _notificationBusy = true;
+    _safeNotify();
+    try {
+      _notificationPermissionState = await NotificationService.instance.requestPermission();
+      if (_notificationPermissionState.allowed && _currentUser != null) {
+        await NotificationService.instance.attachAuthenticatedUser(
+          userId: _currentUser!.id,
+          repository: _repository,
+        );
+      }
+      return _notificationPermissionState;
+    } finally {
+      _notificationBusy = false;
+      _safeNotify();
+    }
+  }
+
+  Future<void> refreshNotificationPermissionState() async {
+    _notificationPermissionState = await NotificationService.instance.permissionState();
+    _safeNotify();
+  }
+
+  Future<void> openDeviceNotificationSettings() =>
+      NotificationService.instance.openNotificationSettings();
+
+  Future<void> dismissNotificationExplainer() =>
+      NotificationService.instance.markExplainerSeen();
+
+  Future<void> updateNotificationPreferences(NotificationPreferences preferences) async {
+    final user = _currentUser;
+    if (user == null || _notificationBusy) return;
+    final previous = _notificationPreferences;
+    _notificationPreferences = preferences;
+    _notificationBusy = true;
+    _safeNotify();
+    try {
+      await _repository.saveNotificationPreferences(user.id, preferences);
+      _actionError = null;
+    } catch (error) {
+      _notificationPreferences = previous;
+      _actionError = _friendlyError(error);
+    } finally {
+      _notificationBusy = false;
+      _safeNotify();
+    }
+  }
+
+  Future<bool> sendNotificationTest(String type) async {
+    if (!isAdmin) return _deny();
+    return _runAction(() => _repository.sendNotificationTest(type));
   }
 
   void clearLoginError() {
@@ -288,11 +415,20 @@ class InsuranceController extends ChangeNotifier {
     _notifications.clear();
     _directoryUsers.clear();
 
+    _revenueLicences.clear();
+    _emissionCertificates.clear();
+    _fitnessCertificates.clear();
+
     final futures = <Future<dynamic>>[
       _repository.loadVehicles(limit: pageSize),
       _repository.loadPolicies(limit: pageSize),
       _repository.loadNotificationHistory(),
       _repository.loadDashboardMetrics(),
+      _repository.loadRevenueLicences(),
+      _repository.loadEmissionCertificates(),
+      _repository.loadFitnessCertificates(),
+      _repository.loadComplianceSettings(),
+      _repository.loadSriLankaPublicHolidays(),
     ];
     if (can(AppPermission.viewCustomerOwners) || can(AppPermission.viewAllUsers)) {
       futures.add(_repository.loadProfiles(limit: pageSize));
@@ -303,15 +439,23 @@ class InsuranceController extends ChangeNotifier {
     final policies = results[1] as List<InsurancePolicy>;
     final notifications = results[2] as List<AppNotification>;
     _metrics = results[3] as Map<String, int>;
+    final revenueLicences = results[4] as List<RevenueLicence>;
+    final emissionCertificates = results[5] as List<EmissionCertificate>;
+    final fitnessCertificates = results[6] as List<FitnessCertificate>;
+    _complianceSettings = results[7] as Map<String, double>;
+    _sriLankaPublicHolidays = results[8] as Set<DateTime>;
 
     _vehicles.addAll(vehicles);
     _policies.addAll(policies);
     _notifications.addAll(notifications);
+    _revenueLicences.addAll(revenueLicences);
+    _emissionCertificates.addAll(emissionCertificates);
+    _fitnessCertificates.addAll(fitnessCertificates);
     _hasMoreVehicles = vehicles.length == pageSize;
     _hasMorePolicies = policies.length == pageSize;
 
-    if (results.length > 4) {
-      final users = results[4] as List<AppUser>;
+    if (results.length > 9) {
+      final users = results[9] as List<AppUser>;
       _directoryUsers.addAll(users);
       _hasMoreUsers = users.length == pageSize;
     } else {
@@ -393,8 +537,15 @@ class InsuranceController extends ChangeNotifier {
     _directoryUsers.clear();
     _loginActivities.clear();
     _auditLogs.clear();
+    _revenueLicences.clear();
+    _emissionCertificates.clear();
+    _fitnessCertificates.clear();
     _effectivePermissions = <AppPermission>{};
     _metrics = const {};
+    _complianceSettings = const {};
+    _sriLankaPublicHolidays = const <DateTime>{};
+    _notificationPreferences = const NotificationPreferences();
+    _notificationPermissionState = NotificationPermissionState.notDetermined;
     _hasMoreVehicles = false;
     _hasMorePolicies = false;
     _hasMoreUsers = false;
@@ -403,9 +554,10 @@ class InsuranceController extends ChangeNotifier {
   }
 
   void _generateExpiryNotifications(DateTime now) {
+    final businessDate = ComplianceCalculator.colomboBusinessDate(now);
     for (final policy in _policies) {
       if (policy.state != PolicyState.active) continue;
-      final days = policy.daysRemaining(now);
+      final days = ComplianceCalculator.daysRemaining(policy.expiryDate, businessDate);
       if (days >= 0 && days <= AppConfig.reminderDays) {
         final exists = _notifications.any(
           (n) => n.policyId == policy.id && n.reminderDays == days,
@@ -448,22 +600,124 @@ class InsuranceController extends ChangeNotifier {
     return matches.isEmpty ? null : matches.first;
   }
 
+  RevenueLicence? currentRevenueLicenceForVehicle(String vehicleId) {
+    final matches = _revenueLicences.where((item) => item.vehicleId == vehicleId).toList()
+      ..sort((a, b) => b.expiryDate.compareTo(a.expiryDate));
+    return matches.isEmpty ? null : matches.first;
+  }
+
+  EmissionCertificate? currentEmissionForVehicle(String vehicleId) {
+    final matches = _emissionCertificates.where((item) => item.vehicleId == vehicleId).toList()
+      ..sort((a, b) => b.expiryDate.compareTo(a.expiryDate));
+    return matches.isEmpty ? null : matches.first;
+  }
+
+  FitnessCertificate? currentFitnessForVehicle(String vehicleId) {
+    final matches = _fitnessCertificates.where((item) => item.vehicleId == vehicleId).toList()
+      ..sort((a, b) {
+        final left = a.expiryDate ?? DateTime(1900);
+        final right = b.expiryDate ?? DateTime(1900);
+        return right.compareTo(left);
+      });
+    return matches.isEmpty ? null : matches.first;
+  }
+
+  VehicleComplianceSummary complianceForVehicle(String vehicleId, {DateTime? now}) {
+    final vehicle = vehicleFor(vehicleId);
+    return ComplianceCalculator.summary(
+      vehicle: vehicle,
+      now: now ?? ComplianceCalculator.colomboBusinessDate(),
+      policy: currentPolicyForVehicle(vehicleId),
+      revenueLicence: currentRevenueLicenceForVehicle(vehicleId),
+      emission: currentEmissionForVehicle(vehicleId),
+      fitness: currentFitnessForVehicle(vehicleId),
+      newVehicleInitialDays:
+          complianceSetting('new_vehicle_initial_days', 7).round(),
+    );
+  }
+
+  int get insuranceDueSoonCount => _vehicles.where((vehicle) {
+        final status = complianceForVehicle(vehicle.id).insurance.status;
+        return status == ComplianceStatus.dueSoon ||
+            status == ComplianceStatus.urgent ||
+            status == ComplianceStatus.expiresTomorrow ||
+            status == ComplianceStatus.expiresToday;
+      }).length;
+
+  int get revenueDueSoonCount => _vehicles.where((vehicle) {
+        final status = complianceForVehicle(vehicle.id).revenueLicence.status;
+        return status == ComplianceStatus.dueSoon ||
+            status == ComplianceStatus.urgent ||
+            status == ComplianceStatus.expiresTomorrow ||
+            status == ComplianceStatus.expiresToday;
+      }).length;
+
+  int get revenueExpiredCount => _vehicles
+      .where((vehicle) =>
+          complianceForVehicle(vehicle.id).revenueLicence.status == ComplianceStatus.expired)
+      .length;
+
+  int get emissionDueCount => _vehicles.where((vehicle) {
+        final status = complianceForVehicle(vehicle.id).emission.status;
+        return status == ComplianceStatus.dueSoon ||
+            status == ComplianceStatus.urgent ||
+            status == ComplianceStatus.expiresTomorrow ||
+            status == ComplianceStatus.expiresToday ||
+            status == ComplianceStatus.expired;
+      }).length;
+
+  int get fullyCompliantCount =>
+      _vehicles.where((vehicle) => complianceForVehicle(vehicle.id).fullyCompliant).length;
+
+  bool get canManageCompliance =>
+      isAdmin || (isOfficer && can(AppPermission.manageRevenueLicence));
+
+  double complianceSetting(String key, double fallback) =>
+      _complianceSettings[key] ?? fallback;
+
+  Future<bool> updateComplianceSettings(Map<String, double> values) async {
+    if (!isAdmin) return _deny();
+    return _runAction(() async {
+      for (final entry in values.entries) {
+        await _repository.saveComplianceSetting(entry.key, entry.value);
+      }
+      _complianceSettings = await _repository.loadComplianceSettings();
+    });
+  }
+
   List<InsurancePolicy> get expiringSoon {
-    final now = DateTime.now();
-    final result = _policies
-        .where((p) => p.status(now) == PolicyStatus.expiringSoon)
-        .toList()
+    final now = ComplianceCalculator.colomboBusinessDate();
+    final result = _policies.where((policy) {
+      if (policy.state != PolicyState.active) return false;
+      final status = ComplianceCalculator.statusForExpiry(policy.expiryDate, now);
+      return status == ComplianceStatus.dueSoon ||
+          status == ComplianceStatus.urgent ||
+          status == ComplianceStatus.expiresTomorrow ||
+          status == ComplianceStatus.expiresToday;
+    }).toList()
       ..sort((a, b) => a.expiryDate.compareTo(b.expiryDate));
     return result;
   }
 
   int get activeCount => metric(
         'active_policies',
-        _policies.where((p) => p.status(DateTime.now()) == PolicyStatus.active).length,
+        _policies.where((policy) =>
+          policy.state == PolicyState.active &&
+          ComplianceCalculator.statusForExpiry(
+            policy.expiryDate,
+            ComplianceCalculator.colomboBusinessDate(),
+          ) == ComplianceStatus.valid,
+        ).length,
       );
   int get expiredCount => metric(
         'expired_policies',
-        _policies.where((p) => p.status(DateTime.now()) == PolicyStatus.expired).length,
+        _policies.where((policy) =>
+          policy.state == PolicyState.active &&
+          ComplianceCalculator.statusForExpiry(
+            policy.expiryDate,
+            ComplianceCalculator.colomboBusinessDate(),
+          ) == ComplianceStatus.expired,
+        ).length,
       );
   int get expiringCount => metric('expiring_policies', expiringSoon.length);
   int get totalVehicleCount => metric('vehicles', _vehicles.length);
@@ -473,8 +727,11 @@ class InsuranceController extends ChangeNotifier {
   int get failedLoginsToday => metric('failed_logins_today', 0);
 
   DateTime? get nextExpiry {
+    final now = ComplianceCalculator.colomboBusinessDate();
     final active = _policies
-        .where((p) => p.state == PolicyState.active && p.daysRemaining(DateTime.now()) >= 0)
+        .where((p) =>
+            p.state == PolicyState.active &&
+            ComplianceCalculator.daysRemaining(p.expiryDate, now) >= 0)
         .toList()
       ..sort((a, b) => a.expiryDate.compareTo(b.expiryDate));
     return active.isEmpty ? null : active.first.expiryDate;
@@ -484,8 +741,7 @@ class InsuranceController extends ChangeNotifier {
     if (!isAdmin || !can(AppPermission.addCustomerVehicle)) {
       return _deny(message: 'You do not have permission to add vehicles.');
     }
-    if (!_directoryUsers.any((u) =>
-        u.id == draft.ownerId && u.role == UserRole.vehicleOwner && u.isActive)) {
+    if (draft.ownerId.trim().isEmpty) {
       _actionError = 'Select an active Vehicle Owner before registering the vehicle.';
       _safeNotify();
       return false;
@@ -493,6 +749,45 @@ class InsuranceController extends ChangeNotifier {
     return _runAction(() async {
       final created = await _repository.addVehicle(draft);
       _vehicles.insert(0, created);
+    });
+  }
+
+  Future<bool> assignVehicleOwner(Vehicle vehicle, AppUser owner) async {
+    // Hard business rule: custom permissions can never grant this action to
+    // Insurance Officers or Vehicle Owners.
+    if (!VehicleOwnershipRules.canAssign(role)) {
+      return _deny(message: 'Administrator access required to assign vehicle owners.');
+    }
+    if (!VehicleOwnershipRules.isAssignableOwner(owner)) {
+      _actionError = 'Select an active Vehicle Owner.';
+      _safeNotify();
+      return false;
+    }
+    if (vehicle.ownerId == owner.id) {
+      _actionError = null;
+      return true;
+    }
+
+    return _runAction(() async {
+      final updated = await _repository.assignVehicleOwner(
+        vehicleId: vehicle.id,
+        ownerId: owner.id,
+      );
+      final index = _vehicles.indexWhere((item) => item.id == updated.id);
+      if (index >= 0) _vehicles[index] = updated;
+
+      // Keep the loaded owner directory useful for local search/filter display.
+      if (!_directoryUsers.any((item) => item.id == owner.id)) {
+        _directoryUsers.add(owner);
+      }
+      try {
+        await _repository.sendVehicleAssignmentNotification(
+          ownerId: owner.id,
+          vehicleId: updated.id,
+        );
+      } catch (_) {
+        // Ownership remains successful if push delivery is temporarily unavailable.
+      }
     });
   }
 
@@ -525,6 +820,12 @@ class InsuranceController extends ChangeNotifier {
       final created = await _repository.addPolicy(draft, ownerId: vehicle.ownerId);
       _policies.insert(0, created);
       _generateExpiryNotifications(DateTime.now());
+      try {
+        await _repository.sendPolicyEventNotification(
+          eventType: 'policy_created',
+          policyId: created.id,
+        );
+      } catch (_) {}
     });
   }
 
@@ -534,6 +835,12 @@ class InsuranceController extends ChangeNotifier {
       final updated = await _repository.updatePolicy(policy);
       final index = _policies.indexWhere((item) => item.id == updated.id);
       if (index >= 0) _policies[index] = updated;
+      try {
+        await _repository.sendPolicyEventNotification(
+          eventType: 'policy_updated',
+          policyId: updated.id,
+        );
+      } catch (_) {}
     });
   }
 
@@ -554,6 +861,12 @@ class InsuranceController extends ChangeNotifier {
         premium: premium,
       );
       await _loadRemoteData();
+      try {
+        await _repository.sendPolicyEventNotification(
+          eventType: 'policy_renewed',
+          policyId: policy.id,
+        );
+      } catch (_) {}
     });
   }
 
@@ -567,6 +880,74 @@ class InsuranceController extends ChangeNotifier {
     return _runAction(() async {
       await _repository.voidPolicy(policyId);
       await _loadRemoteData();
+      try {
+        await _repository.sendPolicyEventNotification(
+          eventType: 'policy_voided',
+          policyId: policyId,
+        );
+      } catch (_) {}
+    });
+  }
+
+  Future<bool> saveRevenueLicence(RevenueLicence licence) async {
+    if (!canManageCompliance) return _deny();
+    if (licence.expiryDate.isBefore(licence.issueDate)) {
+      _actionError = 'Revenue Licence expiry date cannot be before issue date.';
+      _safeNotify();
+      return false;
+    }
+    return _runAction(() async {
+      final saved = await _repository.saveRevenueLicence(licence);
+      final index = _revenueLicences.indexWhere((item) => item.id == saved.id);
+      if (index >= 0) {
+        _revenueLicences[index] = saved;
+      } else {
+        _revenueLicences.add(saved);
+      }
+    });
+  }
+
+  Future<bool> saveEmissionCertificate(EmissionCertificate certificate) async {
+    if (!canManageCompliance) return _deny();
+    if (certificate.expiryDate.isBefore(certificate.issueDate)) {
+      _actionError = 'Emission certificate expiry date cannot be before issue date.';
+      _safeNotify();
+      return false;
+    }
+    return _runAction(() async {
+      final saved = await _repository.saveEmissionCertificate(certificate);
+      final index = _emissionCertificates.indexWhere((item) => item.id == saved.id);
+      if (index >= 0) {
+        _emissionCertificates[index] = saved;
+      } else {
+        _emissionCertificates.add(saved);
+      }
+    });
+  }
+
+  Future<bool> saveFitnessCertificate(FitnessCertificate certificate) async {
+    if (!canManageCompliance) return _deny();
+    if (certificate.required &&
+        (certificate.issueDate == null || certificate.expiryDate == null)) {
+      _actionError = 'Issue and expiry dates are required for a required fitness certificate.';
+      _safeNotify();
+      return false;
+    }
+    if (certificate.issueDate != null &&
+        certificate.expiryDate != null &&
+        certificate.expiryDate!.isBefore(certificate.issueDate!)) {
+      _actionError = 'Fitness certificate expiry date cannot be before issue date.';
+      _safeNotify();
+      return false;
+    }
+    return _runAction(() async {
+      final saved = await _repository.saveFitnessCertificate(certificate);
+      final index = _fitnessCertificates.indexWhere((item) => item.id == saved.id);
+      if (index >= 0) {
+        _fitnessCertificates[index] = saved;
+      } else {
+        _fitnessCertificates.add(saved);
+      }
     });
   }
 
@@ -610,6 +991,12 @@ class InsuranceController extends ChangeNotifier {
       await _repository.setUserRole(user.id, role);
       final index = _directoryUsers.indexWhere((item) => item.id == user.id);
       if (index >= 0) _directoryUsers[index] = user.copyWith(role: role);
+      try {
+        await _repository.sendSecurityEventNotification(
+          eventType: 'access_changed',
+          targetUserId: user.id,
+        );
+      } catch (_) {}
     });
   }
 
@@ -626,6 +1013,12 @@ class InsuranceController extends ChangeNotifier {
       if (index >= 0) {
         _directoryUsers[index] = user.copyWith(accountStatus: status);
       }
+      try {
+        await _repository.sendSecurityEventNotification(
+          eventType: 'account_status_changed',
+          targetUserId: user.id,
+        );
+      } catch (_) {}
     });
   }
 
@@ -667,6 +1060,12 @@ class InsuranceController extends ChangeNotifier {
     return _runAction(() async {
       await _repository.setUserPermission(user.id, permission, allowed);
       if (user.id == _currentUser?.id) await _loadPermissions();
+      try {
+        await _repository.sendSecurityEventNotification(
+          eventType: 'access_changed',
+          targetUserId: user.id,
+        );
+      } catch (_) {}
     });
   }
 
@@ -675,6 +1074,12 @@ class InsuranceController extends ChangeNotifier {
     return _runAction(() async {
       await _repository.clearUserPermission(user.id, permission);
       if (user.id == _currentUser?.id) await _loadPermissions();
+      try {
+        await _repository.sendSecurityEventNotification(
+          eventType: 'access_changed',
+          targetUserId: user.id,
+        );
+      } catch (_) {}
     });
   }
 
@@ -730,6 +1135,21 @@ class InsuranceController extends ChangeNotifier {
         ..clear()
         ..addAll(await _repository.loadNotificationHistory());
     });
+  }
+
+  Future<void> markNotificationRead(AppNotification notification) async {
+    if (!isOwner || notification.isRead) return;
+    try {
+      if (!notification.id.startsWith('local-')) {
+        await _repository.markNotificationsRead([notification.id]);
+      }
+      final index = _notifications.indexWhere((item) => item.id == notification.id);
+      if (index >= 0) _notifications[index] = _notifications[index].copyWith(isRead: true);
+      _actionError = null;
+    } catch (error) {
+      _actionError = _friendlyError(error);
+    }
+    _safeNotify();
   }
 
   Future<void> markAllRead() async {
@@ -880,6 +1300,7 @@ class InsuranceController extends ChangeNotifier {
   void dispose() {
     _disposed = true;
     _authSubscription?.cancel();
+    _notificationEventSubscription?.cancel();
     super.dispose();
   }
 }

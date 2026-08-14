@@ -1,0 +1,39 @@
+InsureDrive v1.5.7 - Vehicle Card Due Status + Revenue Licence Details
+=====================================================================
+
+This update keeps the existing vehicle/policy card and adds a compact Vehicle Compliance section directly underneath it.
+
+Added
+-----
+- Insurance expiry status and dynamic days remaining.
+- Revenue Licence status, due/overdue calculation and registration-date estimate labeling.
+- Emission certificate status.
+- Overall status: All Documents Valid / Attention Required / Urgent Action Required / Document Expired / Unknown.
+- Administrator Add/Edit/Renew Revenue Licence actions directly from each vehicle card.
+- Revenue Licence fields: number, issue date, expiry date, annual fee, source and notes.
+- Safe source values: Actual Licence, Manual Entry, Calculated Estimate. Existing Government Verified records can be preserved but cannot be created manually in the UI.
+- Official Sri Lanka Government Revenue Licence service button opens externally.
+- Full compliance detail sheet and history remain available.
+- Sinhala translations and dark/light theme compatibility.
+- SQL patch adds notes and the 'actual' source value, preserving existing RLS/audit logic.
+
+Database step for an existing v1.5.6 database
+--------------------------------------------
+Run in Supabase SQL Editor:
+  supabase/VEHICLE_CARD_COMPLIANCE_RUN_THIS.sql
+Then verify:
+  supabase/VERIFY_VEHICLE_CARD_COMPLIANCE.sql
+
+Do not run the app build that selects the new notes column before applying the SQL patch.
+
+Build
+-----
+flutter clean
+flutter pub get
+flutter analyze
+flutter test
+flutter run -d chrome
+flutter build apk --release
+
+APK output:
+build/app/outputs/flutter-apk/app-release.apk

@@ -178,6 +178,10 @@ class DashboardScreen extends StatelessWidget {
         (icon: Icons.verified_rounded, label: 'Active Policies', value: controller.activeCount, tint: AppColors.success),
         (icon: Icons.schedule_rounded, label: 'Expiring 10d', value: controller.expiringCount, tint: AppColors.warning),
         (icon: Icons.error_outline_rounded, label: 'Expired', value: controller.expiredCount, tint: scheme.error),
+        (icon: Icons.badge_outlined, label: 'Revenue Due', value: controller.revenueDueSoonCount, tint: AppColors.warning),
+        (icon: Icons.badge_rounded, label: 'Revenue Expired', value: controller.revenueExpiredCount, tint: scheme.error),
+        (icon: Icons.eco_rounded, label: 'Emission Due', value: controller.emissionDueCount, tint: scheme.tertiary),
+        (icon: Icons.fact_check_rounded, label: 'Fully Compliant', value: controller.fullyCompliantCount, tint: AppColors.success),
         (icon: Icons.login_rounded, label: 'Logins Today', value: controller.successfulLoginsToday, tint: scheme.secondary),
         (icon: Icons.warning_amber_rounded, label: 'Failed Logins', value: controller.failedLoginsToday, tint: scheme.error),
       ]);
@@ -196,6 +200,8 @@ class DashboardScreen extends StatelessWidget {
         (icon: Icons.verified_rounded, label: 'Active', value: controller.activeCount, tint: AppColors.success),
         (icon: Icons.schedule_rounded, label: 'Expiring', value: controller.expiringCount, tint: AppColors.warning),
         (icon: Icons.error_outline_rounded, label: 'Expired', value: controller.expiredCount, tint: scheme.error),
+        (icon: Icons.badge_outlined, label: 'Revenue Due', value: controller.revenueDueSoonCount, tint: AppColors.warning),
+        (icon: Icons.fact_check_rounded, label: 'Compliant', value: controller.fullyCompliantCount, tint: AppColors.success),
       ]);
     }
 
